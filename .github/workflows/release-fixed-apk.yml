@@ -1,0 +1,66 @@
+name: 发布修复版 APK
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/release-fixed-apk.yml'
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: 检出源码
+        uses: actions/checkout@v4
+
+      - name: 配置 JDK 8
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '8'
+
+      - name: 配置 Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: 安装 Android 28 构建组件
+        run: yes | sdkmanager 'platforms;android-28' 'build-tools;28.0.3'
+
+      - name: 运行测试并编译 APK
+        run: |
+          chmod +x gradlew
+          ./gradlew clean testDebugUnitTest assembleDebug --no-daemon
+
+      - name: 整理发布文件
+        run: cp app/build/outputs/apk/debug/app-debug.apk FTPShare-Build12-fixed.apk
+
+      - name: 发布修复版
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create v12-fixed FTPShare-Build12-fixed.apk \
+            --target master \
+            --title 'FTP Share Build 12 修复版' \
+            --notes-file - <<'EOF'
+          ## 更新内容
+
+          - 修复 FTP 客户端无法看到以点号开头的隐藏文件和隐藏目录的问题。
+          - 普通 `LIST`、`NLST` 和 `MLSD` 目录列表现在会返回隐藏项目。
+          - 保留 Apache FtpServer 原有的可选过滤规则，避免影响通配符等列表行为。
+          - 增加隐藏文件列表回归测试，验证默认列表和包装过滤器行为。
+          - 将失效的阿里云 HTTP Maven 源替换为 Google Maven 与 Maven Central，提高旧项目依赖下载和构建成功率。
+          - 构建时自动生成补丁版 FTPServer JAR，不直接修改仓库中的第三方二进制依赖。
+
+          ## 修复的问题
+
+          - 修复上游 Issue #15：Android 和 Windows FTP 客户端看不到隐藏文件夹。
+          - 根因是 Apache FtpServer 默认通过 `VisibleFileFilter` 排除 `FtpFile.isHidden()` 为真的文件和目录。
+
+          ## 验证
+
+          - 已运行 `testDebugUnitTest` 回归测试。
+          - 已运行 `assembleDebug` 完整编译。
+          - 发布附件为可直接安装的 Android APK。
+          EOF
