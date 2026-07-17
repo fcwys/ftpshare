@@ -32,6 +32,13 @@ android {
     kotlinOptions {
         jvmTarget = '1.8'
     }
+
+    task patchedFtpServerJar(type: Jar) {
+        archiveName = 'ftpserver-core-1.1.1-patched.jar'
+        destinationDir = file("$buildDir/generated-libs")
+        from zipTree('libs/ftpserver-core-1.1.1-edited.jar')
+        exclude 'org/apache/ftpserver/command/impl/listing/VisibleFileFilter.class'
+    }
 }
 
 dependencies {
@@ -44,8 +51,10 @@ dependencies {
     implementation files('libs/slf4j-log4j12-1.7.21.jar')
     implementation files('libs/commons-logging-1.2.jar')
     implementation files('libs/commons-net-3.8.0.jar')
-    implementation files('libs/ftpserver-core-1.1.1-edited.jar')
-//由于修改并重写了jar包中的几个类，所以删掉了这些class，修改后的类在主路径org对应的包中，用于支持编码修改
+    implementation files("$buildDir/generated-libs/ftpserver-core-1.1.1-patched.jar")
+//构建时移除原JAR中的同名类，使用主路径org下的修改版本，支持编码修改和隐藏文件列表修复
+
+    preBuild.dependsOn patchedFtpServerJar
 
     implementation 'androidx.appcompat:appcompat:1.0.0'
     implementation 'com.google.android.material:material:1.0.0'
