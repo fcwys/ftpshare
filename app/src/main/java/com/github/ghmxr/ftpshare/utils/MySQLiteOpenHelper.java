@@ -31,6 +31,8 @@ public class MySQLiteOpenHelper extends SQLiteOpenHelper {
         contentValues.put(Constants.SQLConsts.COLUMN_PASSWORD, item.password);
         contentValues.put(Constants.SQLConsts.COLUMN_PATH, item.path);
         contentValues.put(Constants.SQLConsts.COLUMN_WRITABLE, item.writable ? 1 : 0);
+        contentValues.put(Constants.SQLConsts.COLUMN_PERMISSION_ADVANCED, item.advancedPermissions ? 1 : 0);
+        contentValues.put(Constants.SQLConsts.COLUMN_PERMISSION_MASK, item.permissionMask);
         long result;
         if (id_update == null)
             result = db.insert(Constants.SQLConsts.TABLE_NAME, null, contentValues);
@@ -57,11 +59,19 @@ public class MySQLiteOpenHelper extends SQLiteOpenHelper {
                 + Constants.SQLConsts.COLUMN_ACCOUNT_NAME + " text,"
                 + Constants.SQLConsts.COLUMN_PASSWORD + " text,"
                 + Constants.SQLConsts.COLUMN_PATH + " text,"
-                + Constants.SQLConsts.COLUMN_WRITABLE + " integer not null default 0);");
+                + Constants.SQLConsts.COLUMN_WRITABLE + " integer not null default 0,"
+                + Constants.SQLConsts.COLUMN_PERMISSION_ADVANCED + " integer not null default 0,"
+                + Constants.SQLConsts.COLUMN_PERMISSION_MASK + " integer not null default -1);");
     }
 
     @Override
     public void onUpgrade(SQLiteDatabase db, int oldVersion, int newVersion) {
+        if (oldVersion < 2) {
+            db.execSQL("ALTER TABLE " + Constants.SQLConsts.TABLE_NAME + " ADD COLUMN "
+                    + Constants.SQLConsts.COLUMN_PERMISSION_ADVANCED + " integer not null default 0");
+            db.execSQL("ALTER TABLE " + Constants.SQLConsts.TABLE_NAME + " ADD COLUMN "
+                    + Constants.SQLConsts.COLUMN_PERMISSION_MASK + " integer not null default -1");
+        }
     }
 
 }

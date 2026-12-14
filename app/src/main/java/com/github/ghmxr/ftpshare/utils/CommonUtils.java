@@ -92,7 +92,11 @@ public class CommonUtils {
      */
     public static boolean isChildPathOfCertainPath(File child, File parent) {
         try {
-            return child.getAbsolutePath().toLowerCase().startsWith(parent.getAbsolutePath().toLowerCase());
+            File directory = parent.getCanonicalFile();
+            for (File current = child.getCanonicalFile(); current != null; current = current.getParentFile()) {
+                if (directory.equals(current)) return true;
+            }
+            return false;
         } catch (Exception e) {
             e.printStackTrace();
         }
@@ -114,9 +118,9 @@ public class CommonUtils {
     }
 
     public static String getFtpServiceAddress(@NonNull Context context, @NonNull String ip) {
-        return "ftp://" + ip + ":"
-                + context.getSharedPreferences(Constants.PreferenceConsts.FILE_NAME, Context.MODE_PRIVATE)
+        int port = context.getSharedPreferences(Constants.PreferenceConsts.FILE_NAME, Context.MODE_PRIVATE)
                 .getInt(Constants.PreferenceConsts.PORT_NUMBER, Constants.PreferenceConsts.PORT_NUMBER_DEFAULT);
+        return FtpAddressUtils.formatAddress(ip, port);
     }
     /*public static Bitmap getQrCodeBitmapOfString(String content,int w,int h){
         try{

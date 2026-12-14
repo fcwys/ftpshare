@@ -11,6 +11,7 @@ import com.github.ghmxr.ftpshare.data.AccountItem;
 import com.github.ghmxr.ftpshare.services.FtpService;
 
 public class AddAccountActivity extends AccountActivity {
+    public static final String EXTRA_ANONYMOUS = "add_anonymous";
 
     @Override
     public void onCreate(@Nullable Bundle savedInstanceState) {
@@ -25,7 +26,9 @@ public class AddAccountActivity extends AccountActivity {
     @Override
     public void initializeAccountItem() {
         item = new AccountItem();
-        item.account = "user" + (FtpService.getUserAccountList(this).size() + 1);
+        item.account = getIntent().getBooleanExtra(EXTRA_ANONYMOUS, false)
+                ? com.github.ghmxr.ftpshare.Constants.FTPConsts.NAME_ANONYMOUS
+                : "user" + (FtpService.getUserAccountList(this).size() + 1);
     }
 
     @Override
@@ -37,11 +40,8 @@ public class AddAccountActivity extends AccountActivity {
     @Override
     public boolean onOptionsItemSelected(MenuItem item) {
         if (item.getItemId() == R.id.action_account_add_save) {
-            if (save2DB(null) >= 0) {
-                setResult(RESULT_OK);
-                finish();
-                return true;
-            }
+            saveAndFinish();
+            return true;
         }
         return super.onOptionsItemSelected(item);
     }

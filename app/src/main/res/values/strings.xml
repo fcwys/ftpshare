@@ -2,7 +2,7 @@
     <string name="app_name" translatable="false">FTP Share</string>
     <string name="title_home">FTP服务</string>
     <string name="title_settings">设置</string>
-    <string name="title_device">设备</string>
+    <string name="title_device">FTP客户端</string>
     <string name="activity_title_add">添加</string>
     <string name="activity_title_edit">编辑</string>
 
@@ -13,9 +13,11 @@
     <string name="item_charset">编码方式</string>
     <string name="item_anonymous_num">最大匿名连接数</string>
     <string name="item_login_num">最大连接数</string>
-    <string name="item_charset_att">如果出现乱码或者文件传输报错可尝试更改，通常建议保留默认选项</string>
+    <string name="item_charset_att">如果出现乱码或者文件传输报错可尝试更改，通常建议保留默认选项（Windows建议GBK编码）。</string>
     <string name="item_charset_utf">UTF-8(默认)</string>
     <string name="item_charset_gbk">GBK(简体中文)</string>
+    <string name="item_show_hidden_files">显示隐藏文件</string>
+    <string name="item_show_hidden_files_att">在FTP文件列表中显示隐藏文件和文件夹</string>
     <string name="item_wakelock">保持唤醒</string>
     <string name="item_wakelock_att">FTP服务运行期间保持CPU唤醒，可能会增大耗电量</string>
     <string name="item_writable">可写入</string>
@@ -54,11 +56,11 @@
     <string name="attention_delete_confirm">再点击一次确定删除</string>
     <string name="attention_changes_confirm">没有保存更改，再点击一次确认退出</string>
     <string name="attention_no_user_account">请添加一个账户或者使用匿名模式来打开FTP服务</string>
-    <string name="notification_title">FTP服务正在运行</string>
+    <string name="notification_title">FTP服务运行中</string>
     <string name="permission_write_external">请授权存储读写权限</string>
     <string name="snackbar_action_goto">前往设置</string>
     <string name="attention_add_a_user">请添加一个账户来使用</string>
-    <string name="attention_add_a_client">请添加一个设备来使用</string>
+    <string name="attention_add_a_client">请添加一个FTP客户端来使用</string>
     <string name="attention_client_content_blank">内容为空</string>
     <string name="attention_clipboard">已复制到剪贴板</string>
     <string name="client_host">主机地址</string>
@@ -79,7 +81,7 @@
     <string name="client_host_name_blank">主机名不能为空</string>
     <string name="client_port_invalid">端口号无效</string>
     <string name="client_delete_confirm_head">删除</string>
-    <string name="client_delete_confirm_content">确定删除设备 %s 吗</string>
+    <string name="client_delete_confirm_content">确定删除FTP客户端 %s 吗</string>
     <string name="client_login_false">登录到FTP服务器失败</string>
 
     <string name="client_initial_host" translatable="false">192.168.1.101</string>
@@ -115,7 +117,7 @@
     <string name="dialog_delete_message">确定删除选中的文件或文件夹\n\n%s</string>
     <string name="dialog_delete_message2">删除文件出现下列错误\n\n%s</string>
     <string name="dialog_new_folder_hint">文件夹名</string>
-    <string name="dialog_new_folder_error">创建文件夹%s时出现错误\n\n%s</string>
+    <string name="dialog_new_folder_error">创建文件夹%1$s时出现错误\n\n%2$s</string>
 
 
     <string name="action_account_save">保存</string>
@@ -131,6 +133,7 @@
     <string name="dialog_button_default">恢复默认</string>
 
     <string name="notification_channel_foreground_service">前台服务</string>
+    <string name="notification_channel_ftp_service">FTP服务</string>
     <string name="notification_channel_attention">提示</string>
 
     <string name="notification_ftp_start_error_title">FTP服务无法启动</string>
@@ -142,7 +145,7 @@
     <string name="setting_disconnect_wifi_disconnected">WiFi断开时</string>
     <string name="setting_disconnect_ap_disconnected">热点关闭时</string>
     <string name="setting_disconnect_time">FTP服务启动后指定时间</string>
-    <string name="setting_night_mode">夜间模式</string>
+    <string name="setting_night_mode">深色模式</string>
     <string name="setting_night_mode_auto">自动</string>
     <string name="setting_night_mode_enabled">启用</string>
     <string name="setting_night_mode_disabled">禁用</string>
@@ -180,6 +183,26 @@
         Apache FtpServer开源许可证:\n
         http://www.apache.org/licenses \n\n
 
-        打赏作者:
     </string>
+    <string name="storage_access_title">允许访问共享文件</string>
+    <string name="storage_access_message">FTP 共享和下载需要读写您选择的文件夹。请在下一页允许“所有文件访问权限”。此权限不包含其他应用的私有目录。</string>
+    <string name="service_start_blocked">系统暂时不允许后台启动服务，请打开应用后重试。</string>
+    <string name="permission_mode_simple">权限模式：简易</string>
+    <string name="permission_mode_advanced">权限模式：高级</string>
+    <string name="permission_simple_hint">始终允许下载；“允许写入”同时控制上传、删除、改名和新建目录。</string>
+    <string name="permission_switch_simple_confirm">切换后将使用简易模式的“允许写入”设置，下载始终允许。高级权限配置会保留，切回高级模式后恢复。</string>
+    <string name="permission_download">下载文件</string>
+    <string name="permission_upload">上传文件</string>
+    <string name="permission_delete">删除文件及目录</string>
+    <string name="permission_rename">文件及目录改名</string>
+    <string name="permission_create_directory">新建目录</string>
+    <string name="account_add_regular">添加普通用户</string>
+    <string name="account_add_anonymous">添加匿名用户</string>
+    <string name="account_anonymous_label">匿名用户（无需密码）</string>
+    <string name="account_permission_custom">自定义权限</string>
+    <string name="account_configuration_saved">配置已保存</string>
+    <string name="account_save_failed">保存失败，账户不存在</string>
+    <string name="account_delete_title">删除用户</string>
+    <string name="account_delete_confirm">确定删除用户“%1$s”吗？</string>
+    <string name="account_delete_failed">删除失败，请重试</string>
 </resources>

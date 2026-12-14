@@ -316,17 +316,6 @@ public class MainActivity extends BaseActivity implements FtpService.OnFTPServic
         }
         if (item.getItemId() == R.id.action_main_about) {
             View dialogView = LayoutInflater.from(this).inflate(R.layout.layout_dialog_about, null);
-            dialogView.findViewById(R.id.donate).setOnClickListener(new View.OnClickListener() {
-                @Override
-                public void onClick(View v) {
-                    try {
-                        startActivity(Intent.parseUri("https://qr.alipay.com/FKX08041Y09ZGT6ZT91FA5", Intent.URI_INTENT_SCHEME));
-                    } catch (Exception e) {
-                        e.printStackTrace();
-                        Toast.makeText(MainActivity.this, e.toString(), Toast.LENGTH_SHORT).show();
-                    }
-                }
-            });
             new AlertDialog.Builder(this)
                     .setTitle(CommonUtils.getAppName(this) + "(" + CommonUtils.getAppVersionName(this) + ")")
                     .setView(dialogView)

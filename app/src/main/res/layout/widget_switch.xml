@@ -29,7 +29,7 @@
             android:singleLine="true"
             android:textAppearance="?attr/editTextStyle"
             android:textSize="12sp"
-            tools:text="FTP服务运行于ftp://192.168.1.101:5656" />
+            tools:text="FTP服务运行于ftp://192.168.1.101:2121" />
     </LinearLayout>
 
     <RelativeLayout

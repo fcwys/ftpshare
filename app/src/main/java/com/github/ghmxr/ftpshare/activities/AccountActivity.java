@@ -33,7 +33,6 @@ public abstract class AccountActivity extends BaseActivity {
     public TextView tv_account, tv_password, tv_path;
     public CheckBox cb_writable;
     String checkString;
-    long first_clicked_back = 0;
 
     @Override
     public void onCreate(@Nullable Bundle savedInstanceState) {
@@ -51,11 +50,19 @@ public abstract class AccountActivity extends BaseActivity {
         initializeAccountItem();
         try {
             if (item == null) item = new AccountItem();
-            checkString = item.toString();
+            if (savedInstanceState != null) {
+                AccountItem restored = (AccountItem) savedInstanceState.getSerializable("account_edit");
+                if (restored != null) item = restored;
+            }
+            checkString = savedInstanceState == null ? item.toString()
+                    : savedInstanceState.getString("account_original", item.toString());
             tv_account.setText(item.account);
             tv_password.setText(getPasswordDisplayValue(item.password));
             tv_path.setText(item.path);
             cb_writable.setChecked(item.writable);
+            new com.github.ghmxr.ftpshare.ui.AccountPermissionEditor(
+                    findViewById(android.R.id.content), item, () -> true, () -> { });
+            refreshAccountType();
 
             findViewById(R.id.account_user).setOnClickListener(new View.OnClickListener() {
                 @Override
@@ -79,8 +86,13 @@ public abstract class AccountActivity extends BaseActivity {
                         @Override
                         public void onClick(View v) {
                             item.account = editText.getText().toString().trim();
+                            if (item.account.equalsIgnoreCase(Constants.FTPConsts.NAME_ANONYMOUS)) {
+                                item.account = Constants.FTPConsts.NAME_ANONYMOUS;
+                                item.password = "";
+                            }
                             dialog.cancel();
                             tv_account.setText(item.account);
+                            refreshAccountType();
                         }
                     });
                 }
@@ -132,21 +144,7 @@ public abstract class AccountActivity extends BaseActivity {
             findViewById(R.id.account_path).setOnClickListener(new View.OnClickListener() {
                 @Override
                 public void onClick(View v) {
-                    if (Build.VERSION.SDK_INT >= 23 && PermissionChecker.checkSelfPermission(AccountActivity.this, Manifest.permission.WRITE_EXTERNAL_STORAGE) != PermissionChecker.PERMISSION_GRANTED) {
-                        Snackbar snackbar = Snackbar.make(findViewById(android.R.id.content), getResources().getString(R.string.permission_write_external), Snackbar.LENGTH_SHORT);
-                        snackbar.setAction(getResources().getString(R.string.snackbar_action_goto), new View.OnClickListener() {
-                            @Override
-                            public void onClick(View v) {
-                                Intent appdetail = new Intent();
-                                appdetail.setAction(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS);
-                                appdetail.setData(Uri.fromParts("package", getApplication().getPackageName(), null));
-                                startActivity(appdetail);
-                            }
-                        });
-                        snackbar.show();
-                        requestPermissions(new String[]{Manifest.permission.WRITE_EXTERNAL_STORAGE}, 0);
-                        return;
-                    }
+                    if (!com.github.ghmxr.ftpshare.utils.StorageAccess.ensure(AccountActivity.this)) return;
                    /*DialogOfFolderSelector dialog=new DialogOfFolderSelector(AccountActivity.this,item.path);
                    dialog.show();
                    dialog.setOnFolderSelectorDialogConfirmedListener(new DialogOfFolderSelector.OnFolderSelectorDialogConfirmed() {
@@ -177,6 +175,20 @@ public abstract class AccountActivity extends BaseActivity {
 
     public abstract void initializeAccountItem();
 
+    @Override
+    protected void onSaveInstanceState(Bundle outState) {
+        super.onSaveInstanceState(outState);
+        outState.putSerializable("account_edit", item);
+        outState.putString("account_original", checkString);
+    }
+
+    private void refreshAccountType() {
+        boolean anonymous = Constants.FTPConsts.NAME_ANONYMOUS.equals(item.account);
+        tv_password.setText(getPasswordDisplayValue(item.password));
+        findViewById(R.id.account_password).setVisibility(anonymous ? View.GONE : View.VISIBLE);
+        if (anonymous) tv_account.setText(R.string.account_anonymous_label);
+    }
+
     private String getPasswordDisplayValue(String password) {
         if (password == null || password.trim().length() == 0)
             return getResources().getString(R.string.account_password_att);
@@ -199,12 +211,8 @@ public abstract class AccountActivity extends BaseActivity {
     }
 
     @Override
-    public boolean onKeyDown(int keyCode, KeyEvent event) {
-        if (keyCode == KeyEvent.KEYCODE_BACK) {
-            checkChangesAndExit();
-            return true;
-        }
-        return super.onKeyDown(keyCode, event);
+    public void handleBackNavigation() {
+        checkChangesAndExit();
     }
 
     @Override
@@ -227,12 +235,12 @@ public abstract class AccountActivity extends BaseActivity {
             Snackbar.make(findViewById(android.R.id.content), getResources().getString(R.string.account_null_att), Snackbar.LENGTH_SHORT).show();
             return -1;
         }
-        if (this.item.account.equals(Constants.FTPConsts.NAME_ANONYMOUS)) {
-            Snackbar.make(findViewById(android.R.id.content), getResources().getString(R.string.account_anonymous_name_set_att), Snackbar.LENGTH_SHORT).show();
-            return -1;
+        if (this.item.account.equalsIgnoreCase(Constants.FTPConsts.NAME_ANONYMOUS)) {
+            this.item.account = Constants.FTPConsts.NAME_ANONYMOUS;
+            this.item.password = "";
         }
         for (AccountItem check : FtpService.getUserAccountList(this)) {
-            if (check.account.equals(this.item.account) && id_update == null) {
+            if (check.account.equals(this.item.account) && (id_update == null || check.id != id_update)) {
                 Snackbar.make(findViewById(android.R.id.content), getResources().getString(R.string.account_duplicate), Snackbar.LENGTH_SHORT).show();
                 return -1;
             }
@@ -248,17 +256,30 @@ public abstract class AccountActivity extends BaseActivity {
     }
 
     void checkChangesAndExit() {
-        if (!FtpService.isFTPServiceRunning() && !item.toString().equals(checkString)) {
-            long time = System.currentTimeMillis();
-            if (time - first_clicked_back > 1000) {
-                first_clicked_back = time;
-                Snackbar.make(findViewById(android.R.id.content), getResources().getString(R.string.attention_changes_confirm), Snackbar.LENGTH_SHORT).show();
-                return;
-            }
-            setResult(RESULT_CANCELED);
-            finish();
+        if (isFinishing()) return;
+        if (!item.toString().equals(checkString)) {
+            saveAndFinish();
+            return;
         }
-        setResult(RESULT_CANCELED);
         finish();
+    }
+
+    protected void saveAndFinish() {
+        if (isFinishing()) return;
+        if (saveConfiguration()) finish();
+    }
+
+    protected boolean saveConfiguration() {
+        if (isFinishing()) return false;
+        long result = save2DB(item.id < 0 ? null : item.id);
+        if (result <= 0) {
+            if (result == 0) Toast.makeText(this, R.string.account_save_failed, Toast.LENGTH_SHORT).show();
+            return false;
+        }
+        if (item.id < 0) item.id = result;
+        checkString = item.toString();
+        Toast.makeText(getApplicationContext(), R.string.account_configuration_saved, Toast.LENGTH_SHORT).show();
+        setResult(RESULT_OK);
+        return true;
     }
 }

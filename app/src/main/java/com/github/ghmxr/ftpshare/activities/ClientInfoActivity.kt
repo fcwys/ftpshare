@@ -187,28 +187,14 @@ abstract class ClientInfoActivity : BaseActivity() {
     }
 
     private fun checkAndRequestWritingPermission(): Boolean {
-        var b = false
-        if (PermissionChecker.checkSelfPermission(this, Manifest.permission.WRITE_EXTERNAL_STORAGE) != PermissionChecker.PERMISSION_GRANTED && Build.VERSION.SDK_INT >= 23) {
-            b = true
-            //requestPermissions(Array(1){Manifest.permission.WRITE_EXTERNAL_STORAGE},0)
-            val snackbar: Snackbar = Snackbar.make(findViewById<View>(android.R.id.content), getResources().getString(R.string.permission_write_external), Snackbar.LENGTH_SHORT)
-            snackbar.setAction(getResources().getString(R.string.snackbar_action_goto), View.OnClickListener {
-                val appdetail = Intent()
-                appdetail.action = Settings.ACTION_APPLICATION_DETAILS_SETTINGS
-                appdetail.data = Uri.fromParts("package", getApplication().getPackageName(), null)
-                startActivity(appdetail)
-            })
-            snackbar.show()
-            requestPermissions(arrayOf(Manifest.permission.WRITE_EXTERNAL_STORAGE), 0)
-        }
-        return b
+        return !com.github.ghmxr.ftpshare.utils.StorageAccess.ensure(this)
     }
 
     abstract fun getClientBean(): ClientBean
 
-    override fun onOptionsItemSelected(item: MenuItem?): Boolean {
+    override fun onOptionsItemSelected(item: MenuItem): Boolean {
         if (item?.itemId == android.R.id.home) {
-            onBackPressed()
+            onBackPressedDispatcher.onBackPressed()
         }
         return super.onOptionsItemSelected(item)
     }

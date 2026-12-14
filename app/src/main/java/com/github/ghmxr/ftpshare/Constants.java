@@ -7,17 +7,20 @@ import com.github.ghmxr.ftpshare.utils.StorageUtil;
 public class Constants {
     public static class SQLConsts {
         public static final String SQL_USERS_FILENAME = "ftp_accounts.db";
-        public static final int SQL_VERSION = 1;
+        public static final int SQL_VERSION = 2;
         public static final String TABLE_NAME = "ftp_account_table";
         public static final String COLUMN_ID = "_id";
         public static final String COLUMN_ACCOUNT_NAME = "name";
         public static final String COLUMN_PASSWORD = "password";
         public static final String COLUMN_PATH = "path";
         public static final String COLUMN_WRITABLE = "writable";
+        public static final String COLUMN_PERMISSION_ADVANCED = "permission_advanced";
+        public static final String COLUMN_PERMISSION_MASK = "permission_mask";
     }
 
     public static class FTPConsts {
         public static final String NAME_ANONYMOUS = "anonymous";
+        public static final int CLIENT_PORT_DEFAULT = 21;
     }
 
     public static class PreferenceConsts {
@@ -41,13 +44,16 @@ public class Constants {
         /**
          * this stands for a boolean value
          */
+        public static final String SHOW_HIDDEN_FILES = "show_hidden_files";
+        public static final boolean SHOW_HIDDEN_FILES_DEFAULT = false;
+
         public static final String WAKE_LOCK = "wake_lock";
-        public static final boolean WAKE_LOCK_DEFAULT = false;
+        public static final boolean WAKE_LOCK_DEFAULT = true;
         /**
          * this stands for a int value
          */
         public static final String PORT_NUMBER = "port_number";
-        public static final int PORT_NUMBER_DEFAULT = 5656;
+        public static final int PORT_NUMBER_DEFAULT = 2121;
         /**
          * this stands for a string value
          */

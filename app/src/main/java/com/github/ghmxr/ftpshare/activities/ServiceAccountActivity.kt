@@ -12,6 +12,9 @@ import android.widget.CheckBox
 import android.widget.ListView
 import android.widget.TextView
 import androidx.core.content.PermissionChecker
+import androidx.appcompat.app.AlertDialog
+import com.github.ghmxr.ftpshare.ui.AccountPermissionEditor
+import com.github.ghmxr.ftpshare.utils.AnonymousPermissions
 import com.github.ghmxr.ftpshare.Constants
 import com.github.ghmxr.ftpshare.MyApplication
 import com.github.ghmxr.ftpshare.R
@@ -54,11 +57,7 @@ class ServiceAccountActivity : BaseActivity() {
                     CommonUtils.showSnackBarOfFtpServiceIsRunning(this)
                     return
                 }
-                if (Build.VERSION.SDK_INT >= 23 && PermissionChecker.checkSelfPermission(this, Manifest.permission.WRITE_EXTERNAL_STORAGE) != PermissionChecker.PERMISSION_GRANTED) {
-                    CommonUtils.showSnackBarOfRequestingWritingPermission(this)
-                    requestPermissions(arrayOf(Manifest.permission.WRITE_EXTERNAL_STORAGE), 0)
-                    return
-                }
+                if (!com.github.ghmxr.ftpshare.utils.StorageAccess.ensure(this)) return
                 /*val activity: Activity = this
                 val dialog = DialogOfFolderSelector(activity, settings.getString(Constants.PreferenceConsts.ANONYMOUS_MODE_PATH, Constants.PreferenceConsts.ANONYMOUS_MODE_PATH_DEFAULT).toString())
                 dialog.show()
@@ -102,14 +101,27 @@ class ServiceAccountActivity : BaseActivity() {
         return super.onCreateOptionsMenu(menu)
     }
 
-    override fun onOptionsItemSelected(item: MenuItem?): Boolean {
+    override fun onOptionsItemSelected(item: MenuItem): Boolean {
         when (item?.itemId) {
             R.id.action_main_add -> {
                 if (FtpService.isFTPServiceRunning()) {
                     CommonUtils.showSnackBarOfFtpServiceIsRunning(this);
                     return true;
                 }
-                startActivityForResult(Intent(this, AddAccountActivity::class.java), 1)
+                val hasAnonymous = FtpService.getUserAccountList(this).any {
+                    it.account == Constants.FTPConsts.NAME_ANONYMOUS
+                }
+                val choices = if (hasAnonymous) arrayOf(getString(R.string.account_add_regular))
+                    else arrayOf(getString(R.string.account_add_regular), getString(R.string.account_add_anonymous))
+                AlertDialog.Builder(this).setTitle(R.string.action_main_add)
+                    .setItems(choices) { _, index ->
+                        if (FtpService.isFTPServiceRunning()) {
+                            CommonUtils.showSnackBarOfFtpServiceIsRunning(this)
+                        } else {
+                            startActivityForResult(Intent(this, AddAccountActivity::class.java)
+                                .putExtra(AddAccountActivity.EXTRA_ANONYMOUS, index == 1), 1)
+                        }
+                    }.show()
                 return true;
             }
             R.id.action_main_anonymous_switch -> {
@@ -131,13 +143,20 @@ class ServiceAccountActivity : BaseActivity() {
                 }
             }
             android.R.id.home -> {
-                onBackPressed()
+                onBackPressedDispatcher.onBackPressed()
             }
         }
         return super.onOptionsItemSelected(item)
     }
 
     private fun refreshContents() {
+        val permissions = AnonymousPermissions.read(settings)
+        AccountPermissionEditor(findViewById(android.R.id.content), permissions, {
+            if (FtpService.isFTPServiceRunning()) {
+                CommonUtils.showSnackBarOfFtpServiceIsRunning(this)
+                false
+            } else true
+        }, { AnonymousPermissions.save(settings, permissions) })
         anonymous_path?.text = settings.getString(Constants.PreferenceConsts.ANONYMOUS_MODE_PATH, Constants.PreferenceConsts.ANONYMOUS_MODE_PATH_DEFAULT)
         writable_cb?.isChecked = settings.getBoolean(Constants.PreferenceConsts.ANONYMOUS_MODE_WRITABLE, Constants.PreferenceConsts.ANONYMOUS_MODE_WRITABLE_DEFAULT)
         val accountListAdapter = AccountListAdapter(this, accountListView!!)

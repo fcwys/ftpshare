@@ -34,7 +34,7 @@ public class AccountListAdapter extends BaseAdapter implements AdapterView.OnIte
 
     @Override
     public int getCount() {
-        return accountItems.size() + 2;
+        return accountItems.size();
     }
 
     @Override
@@ -63,9 +63,12 @@ public class AccountListAdapter extends BaseAdapter implements AdapterView.OnIte
         TextView tv_account = convertView.findViewById(R.id.text_account);
         TextView tv_path = convertView.findViewById(R.id.text_path);
         View writable = convertView.findViewById(R.id.area_writable);
-        tv_account.setText(accountItem.account);
+        tv_account.setText(com.github.ghmxr.ftpshare.Constants.FTPConsts.NAME_ANONYMOUS.equals(accountItem.account)
+                ? activity.getString(R.string.account_anonymous_label) : accountItem.account);
         tv_path.setText(accountItem.path);
-        writable.setVisibility(accountItem.writable ? View.VISIBLE : View.GONE);
+        writable.setVisibility(accountItem.advancedPermissions || accountItem.writable ? View.VISIBLE : View.GONE);
+        ((TextView) convertView.findViewById(R.id.text_writable)).setText(accountItem.advancedPermissions
+                ? R.string.account_permission_custom : R.string.item_writable);
         return convertView;
     }
 

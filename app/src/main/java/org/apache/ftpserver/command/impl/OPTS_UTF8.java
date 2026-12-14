@@ -1,7 +1,7 @@
 package org.apache.ftpserver.command.impl;
 
 import com.github.ghmxr.ftpshare.Constants;
-import com.github.ghmxr.ftpshare.services.FtpService;
+import com.github.ghmxr.ftpshare.ftpclient.ServerEncoding;
 
 import org.apache.ftpserver.command.AbstractCommand;
 import org.apache.ftpserver.ftplet.FtpException;
@@ -19,7 +19,7 @@ public class OPTS_UTF8 extends AbstractCommand {
     public void execute(FtpIoSession session, FtpServerContext context, FtpRequest request) throws IOException, FtpException {
         session.resetState();
         session.write(LocalizedFtpReply.translate(session, request, context,
-                FtpService.getCharsetFromSharedPreferences().equals(Constants.PreferenceConsts.CHARSET_TYPE_DEFAULT) ? 200 : 502
+                ServerEncoding.get().name().equalsIgnoreCase("UTF-8") ? 200 : 502
                 , "OPTS.UTF8", (String) null));
     }
 }

@@ -3,10 +3,15 @@ package org.apache.ftpserver.command.impl.listing;
 import org.apache.ftpserver.ftplet.FtpFile;
 
 /**
- * 保留可选过滤规则，同时让 LIST、NLST 和 MLSD 默认返回隐藏文件。
+ * 按显示隐藏文件设置过滤列表，同时保留可选过滤规则。
  */
 public class VisibleFileFilter implements FileFilter {
+    private static volatile boolean showHiddenFiles = false;
     private final FileFilter wrappedFilter;
+
+    public static void setShowHiddenFiles(boolean show) {
+        showHiddenFiles = show;
+    }
 
     public VisibleFileFilter() {
         this(null);
@@ -18,6 +23,7 @@ public class VisibleFileFilter implements FileFilter {
 
     @Override
     public boolean accept(FtpFile file) {
-        return wrappedFilter == null || wrappedFilter.accept(file);
+        return (showHiddenFiles || !file.isHidden())
+                && (wrappedFilter == null || wrappedFilter.accept(file));
     }
 }

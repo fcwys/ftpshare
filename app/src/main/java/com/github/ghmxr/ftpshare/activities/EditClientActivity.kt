@@ -28,7 +28,7 @@ class EditClientActivity : ClientInfoActivity() {
         return super.onCreateOptionsMenu(menu)
     }
 
-    override fun onOptionsItemSelected(item: MenuItem?): Boolean {
+    override fun onOptionsItemSelected(item: MenuItem): Boolean {
         if (item?.itemId == R.id.action_account_delete) {
             val current = System.currentTimeMillis()
             if (current - lastClick > 2000L) {
@@ -50,10 +50,10 @@ class EditClientActivity : ClientInfoActivity() {
         return super.onOptionsItemSelected(item)
     }
 
-    override fun onBackPressed() {
+    override fun handleBackNavigation() {
         if (saveOrUpdateClientBean()) {
             setResult(RESULT_OK)
         }
-        super.onBackPressed()
+        super.handleBackNavigation()
     }
 }

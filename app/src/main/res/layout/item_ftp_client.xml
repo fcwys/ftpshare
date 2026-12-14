@@ -55,7 +55,7 @@
             android:ellipsize="marquee"
             android:singleLine="true"
             android:textSize="13sp"
-            tools:text="ftp://192.168.1.101:5656" />
+            tools:text="ftp://192.168.1.101:21" />
     </LinearLayout>
 
     <TextView

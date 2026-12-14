@@ -1,6 +1,36 @@
+/*
+ * Licensed to the Apache Software Foundation (ASF) under one
+ * or more contributor license agreements.  See the NOTICE file
+ * distributed with this work for additional information
+ * regarding copyright ownership.  The ASF licenses this file
+ * to you under the Apache License, Version 2.0 (the
+ * "License"); you may not use this file except in compliance
+ * with the License.  You may obtain a copy of the License at
+ *
+ *  http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing,
+ * software distributed under the License is distributed on an
+ * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+ * KIND, either express or implied.  See the License for the
+ * specific language governing permissions and limitations
+ * under the License.
+ */
+
 package org.apache.ftpserver.impl;
 
-import com.github.ghmxr.ftpshare.services.FtpService;
+import java.io.BufferedInputStream;
+import java.io.BufferedOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.io.OutputStreamWriter;
+import java.io.Writer;
+import java.net.Socket;
+import java.nio.charset.Charset;
+import com.github.ghmxr.ftpshare.ftpclient.ServerEncoding;
+import java.util.zip.DeflaterOutputStream;
+import java.util.zip.InflaterInputStream;
 
 import org.apache.ftpserver.ftplet.DataConnection;
 import org.apache.ftpserver.ftplet.DataType;
@@ -10,224 +40,282 @@ import org.apache.ftpserver.util.IoUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import java.io.BufferedInputStream;
-import java.io.BufferedOutputStream;
-import java.io.IOException;
-import java.io.InputStream;
-import java.io.OutputStream;
-import java.io.OutputStreamWriter;
-import java.net.Socket;
-import java.util.zip.DeflaterOutputStream;
-import java.util.zip.InflaterInputStream;
-
+/**
+ * <strong>Internal class, do not use directly.</strong>
+ *
+ * An active open data connection, used for transfering data over the data
+ * connection.
+ *
+ * @author <a href="http://mina.apache.org">Apache MINA Project</a>
+ */
 public class IODataConnection implements DataConnection {
+
+    private final Logger LOG = LoggerFactory
+    .getLogger(IODataConnection.class);
+
+
     private static final byte[] EOL = System.getProperty("line.separator").getBytes();
-    private final Logger LOG = LoggerFactory.getLogger(IODataConnection.class);
+
     private final FtpIoSession session;
+
     private final Socket socket;
+
     private final ServerDataConnectionFactory factory;
 
-    public IODataConnection(Socket socket, FtpIoSession session, ServerDataConnectionFactory factory) {
+    /**
+     * Create a IODataConnection instance
+     *
+     * @param socket The connection socket
+     * @param session The FTP session
+     * @param factory The DataConnection factory to use
+     */
+    public IODataConnection(final Socket socket, final FtpIoSession session,
+            final ServerDataConnectionFactory factory) {
         this.session = session;
         this.socket = socket;
         this.factory = factory;
     }
 
+    /**
+     * Get data input stream. The return value will never be null.
+     */
     private InputStream getDataInputStream() throws IOException {
         try {
-            Socket dataSoc = this.socket;
+
+            // get data socket
+            Socket dataSoc = socket;
             if (dataSoc == null) {
                 throw new IOException("Cannot open data connection.");
-            } else {
-                InputStream is = dataSoc.getInputStream();
-                if (this.factory.isZipMode()) {
-                    is = new InflaterInputStream((InputStream) is);
-                }
-
-                return (InputStream) is;
             }
-        } catch (IOException var3) {
-            this.factory.closeDataConnection();
-            throw var3;
+
+            // create input stream
+            InputStream is = dataSoc.getInputStream();
+            if (factory.isZipMode()) {
+                is = new InflaterInputStream(is);
+            }
+            return is;
+        } catch (IOException ex) {
+            factory.closeDataConnection();
+            throw ex;
         }
     }
 
+    /**
+     * Get data output stream. The return value will never be null.
+     */
     private OutputStream getDataOutputStream() throws IOException {
         try {
-            Socket dataSoc = this.socket;
+
+            // get data socket
+            Socket dataSoc = socket;
             if (dataSoc == null) {
                 throw new IOException("Cannot open data connection.");
-            } else {
-                OutputStream os = dataSoc.getOutputStream();
-                if (this.factory.isZipMode()) {
-                    os = new DeflaterOutputStream((OutputStream) os);
-                }
-
-                return (OutputStream) os;
             }
-        } catch (IOException var3) {
-            this.factory.closeDataConnection();
-            throw var3;
+
+            // create output stream
+            OutputStream os = dataSoc.getOutputStream();
+            if (factory.isZipMode()) {
+                os = new DeflaterOutputStream(os);
+            }
+            return os;
+        } catch (IOException ex) {
+            factory.closeDataConnection();
+            throw ex;
         }
     }
 
-    public final long transferFromClient(FtpSession session, OutputStream out) throws IOException {
+    /*
+     * (non-Javadoc)
+     *
+     * @seeorg.apache.ftpserver.FtpDataConnection2#transferFromClient(java.io.
+     * OutputStream)
+     */
+    public final long transferFromClient(FtpSession session,
+            final OutputStream out) throws IOException {
         TransferRateRequest transferRateRequest = new TransferRateRequest();
-        transferRateRequest = (TransferRateRequest) session.getUser().authorize(transferRateRequest);
+        transferRateRequest = (TransferRateRequest) session.getUser()
+                .authorize(transferRateRequest);
         int maxRate = 0;
         if (transferRateRequest != null) {
             maxRate = transferRateRequest.getMaxUploadRate();
         }
 
-        InputStream is = this.getDataInputStream();
-
-        long var6;
-        try {
-            var6 = this.transfer(session, false, is, out, maxRate);
-        } finally {
-            IoUtils.close(is);
+        try(InputStream is = getDataInputStream()) {
+            return transfer(session, false, is, out, maxRate);
         }
-
-        return var6;
     }
 
-    public final long transferToClient(FtpSession session, InputStream in) throws IOException {
+    /*
+     * (non-Javadoc)
+     *
+     * @see
+     * org.apache.ftpserver.FtpDataConnection2#transferToClient(java.io.InputStream
+     * )
+     */
+    public final long transferToClient(FtpSession session, final InputStream in)
+            throws IOException {
         TransferRateRequest transferRateRequest = new TransferRateRequest();
-        transferRateRequest = (TransferRateRequest) session.getUser().authorize(transferRateRequest);
+        transferRateRequest = (TransferRateRequest) session.getUser()
+                .authorize(transferRateRequest);
         int maxRate = 0;
         if (transferRateRequest != null) {
             maxRate = transferRateRequest.getMaxDownloadRate();
         }
 
-        OutputStream out = this.getDataOutputStream();
-
-        long var6;
-        try {
-            var6 = this.transfer(session, true, in, out, maxRate);
-        } finally {
-            IoUtils.close(out);
+        try (OutputStream out = getDataOutputStream()) {
+            return transfer(session, true, in, out, maxRate);
         }
-
-        return var6;
     }
 
-    public final void transferToClient(FtpSession session, String str) throws IOException {
-        OutputStream out = this.getDataOutputStream();
-        OutputStreamWriter writer = null;
+    /*
+     * (non-Javadoc)
+     *
+     * @see
+     * org.apache.ftpserver.FtpDataConnection2#transferToClient(java.lang.String
+     * )
+     */
+    public final void transferToClient(FtpSession session, final String str) throws IOException {
+        OutputStream out = getDataOutputStream();
+        //Writer writer = null;
 
-        try {
-            writer = new OutputStreamWriter(out, FtpService.getCharsetFromSharedPreferences());
-            //Log.d(getClass().getName(),"the charset is "+FtpService.getCharsetFromSharedPreferences());
+        try (Writer writer = new OutputStreamWriter(out, ServerEncoding.get())){
             writer.write(str);
+
+            // update session
             if (session instanceof DefaultFtpSession) {
-                ((DefaultFtpSession) session).increaseWrittenDataBytes(str.getBytes(FtpService.getCharsetFromSharedPreferences()).length);
-            }
-        } finally {
-            if (writer != null) {
-                writer.flush();
+                ((DefaultFtpSession) session).increaseWrittenDataBytes(str.getBytes(ServerEncoding.get()).length);
             }
 
-            IoUtils.close(writer);
+            writer.flush();
         }
-
     }
 
-    private final long transfer(FtpSession session, boolean isWrite, InputStream in, OutputStream out, int maxRate) throws IOException {
+    private long transfer(FtpSession session, boolean isWrite,
+            final InputStream in, final OutputStream out, final int maxRate)
+            throws IOException {
         long transferredSize = 0L;
+
         boolean isAscii = session.getDataType() == DataType.ASCII;
         long startTime = System.currentTimeMillis();
         byte[] buff = new byte[4096];
+
         BufferedInputStream bis = null;
         BufferedOutputStream bos = null;
-
         try {
             bis = IoUtils.getBufferedInputStream(in);
+
             bos = IoUtils.getBufferedOutputStream(out);
+
             DefaultFtpSession defaultFtpSession = null;
             if (session instanceof DefaultFtpSession) {
                 defaultFtpSession = (DefaultFtpSession) session;
             }
 
             byte lastByte = 0;
-
             while (true) {
-                while (true) {
-                    if (maxRate > 0) {
-                        long interval = System.currentTimeMillis() - startTime;
-                        if (interval == 0L) {
-                            interval = 1L;
-                        }
 
-                        long currRate = transferredSize * 1000L / interval;
-                        if (currRate > (long) maxRate) {
-                            try {
-                                Thread.sleep(50L);
-                                continue;
-                            } catch (InterruptedException var26) {
-                                return transferredSize;
-                            }
-                        }
+                // if current rate exceeds the max rate, sleep for 50ms
+                // and again check the current transfer rate
+                if (maxRate > 0) {
+
+                    // prevent "divide by zero" exception
+                    long interval = System.currentTimeMillis() - startTime;
+                    if (interval == 0) {
+                        interval = 1;
                     }
 
-                    int count = bis.read(buff);
-                    if (count == -1) {
-                        return transferredSize;
+                    // check current rate
+                    long currRate = (transferredSize * 1000L) / interval;
+                    if (currRate > maxRate) {
+                        try {
+                            Thread.sleep(50);
+                        } catch (InterruptedException ex) {
+                            break;
+                        }
+                        continue;
                     }
+                }
 
-                    if (defaultFtpSession != null) {
+                // read data
+                int count = bis.read(buff);
+
+                if (count == -1) {
+                    break;
+                }
+
+                // update MINA session
+                if (defaultFtpSession != null) {
+                    if (isWrite) {
+                        defaultFtpSession.increaseWrittenDataBytes(count);
+                    } else {
+                        defaultFtpSession.increaseReadDataBytes(count);
+                    }
+                }
+
+                // write data
+                // if ascii, replace \n by \r\n
+                if (isAscii) {
+                    for (int i = 0; i < count; ++i) {
+                        byte b = buff[i];
                         if (isWrite) {
-                            defaultFtpSession.increaseWrittenDataBytes(count);
+                            if (b == '\n' && lastByte != '\r') {
+                                bos.write('\r');
+                            }
+
+                            bos.write(b);
                         } else {
-                            defaultFtpSession.increaseReadDataBytes(count);
-                        }
-                    }
-
-                    if (isAscii) {
-                        for (int i = 0; i < count; ++i) {
-                            byte b = buff[i];
-                            if (isWrite) {
-                                if (b == 10 && lastByte != 13) {
-                                    bos.write(13);
-                                }
-
-                                bos.write(b);
-                            } else if (b == 10) {
-                                if (lastByte != 13) {
+                            if (b == '\n') {
+                                // for reads, we should always get \r\n
+                                // so what we do here is to ignore \n bytes
+                                // and on \r dump the system local line ending.
+                                // Some clients won't transform new lines into \r\n
+                                // so we make sure we don't delete new lines
+                                if (lastByte != '\r'){
                                     bos.write(EOL);
                                 }
-                            } else if (b == 13) {
+                            } else if (b == '\r') {
                                 bos.write(EOL);
                             } else {
+                                // not a line ending, just output
                                 bos.write(b);
                             }
-
-                            lastByte = b;
                         }
-                    } else {
-                        bos.write(buff, 0, count);
+                        // store this byte so that we can compare it for line endings
+                        lastByte = b;
                     }
-
-                    transferredSize += (long) count;
-                    this.notifyObserver();
+                } else {
+                    bos.write(buff, 0, count);
                 }
+
+                transferredSize += count;
+
+                notifyObserver();
             }
-        } catch (IOException var27) {
-            this.LOG.warn("Exception during data transfer, closing data connection socket", var27);
-            this.factory.closeDataConnection();
-            throw var27;
-        } catch (RuntimeException var28) {
-            this.LOG.warn("Exception during data transfer, closing data connection socket", var28);
-            this.factory.closeDataConnection();
-            throw var28;
+        } catch(IOException e) {
+            LOG.warn("Exception during data transfer, closing data connection socket", e);
+            factory.closeDataConnection();
+            throw e;
+        } catch(RuntimeException e) {
+            LOG.warn("Exception during data transfer, closing data connection socket", e);
+            factory.closeDataConnection();
+            throw e;
         } finally {
             if (bos != null) {
                 bos.flush();
             }
-
         }
+
+        return transferredSize;
     }
 
+    /**
+     * Notify connection manager observer.
+     */
     protected void notifyObserver() {
-        this.session.updateLastAccessTime();
+        session.updateLastAccessTime();
+
+        // TODO this has been moved from AbstractConnection, do we need to keep
+        // it?
+        // serverContext.getConnectionManager().updateConnection(this);
     }
 }

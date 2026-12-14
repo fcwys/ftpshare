@@ -27,7 +27,7 @@ public class FtpAddressesAdapter extends RecyclerView.Adapter<FtpAddressesAdapte
 
     public FtpAddressesAdapter(@NonNull Context context) {
         this.context = context;
-        List<String> ips = NetworkEnvironmentUtil.getLocalIpv4Addresses();
+        List<String> ips = NetworkEnvironmentUtil.getLocalIpAddresses();
         for (String ip : ips) {
             ftpAddresses.add(CommonUtils.getFtpServiceAddress(context, ip));
         }

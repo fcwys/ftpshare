@@ -41,6 +41,8 @@ import com.github.ghmxr.ftpshare.utils.CommonUtils;
 import com.github.ghmxr.ftpshare.utils.NetworkStatusMonitor;
 import com.google.android.material.snackbar.Snackbar;
 
+import org.apache.ftpserver.command.impl.listing.VisibleFileFilter;
+
 public class MainFragment extends Fragment implements View.OnClickListener, FtpService.OnFTPServiceStatusChangedListener,
         NetworkStatusMonitor.NetworkStatusCallback {
 
@@ -50,7 +52,7 @@ public class MainFragment extends Fragment implements View.OnClickListener, FtpS
     ViewGroup viewGroup_main, viewGroup_port, viewGroup_charset, viewGroup_wakelock, viewGroup_battery, viewGroup_more, viewGroup_addresses;
     CompoundButton switchCompat;
     TextView tv_main, tv_port, tv_charset, tv_login_mode;
-    CheckBox cb_wakelock;
+    CheckBox cb_wakelock, cb_show_hidden_files;
     ScrollView scrollView;
     private final BroadcastReceiver flashItemReceiver = new BroadcastReceiver() {
         @Override
@@ -74,7 +76,7 @@ public class MainFragment extends Fragment implements View.OnClickListener, FtpS
         FtpService.addOnFtpServiceStatusChangedListener(this);
         NetworkStatusMonitor.addNetworkStatusCallback(this);
         try {
-            getContext().registerReceiver(flashItemReceiver, new IntentFilter(ACTION_FLASH_ACCOUNT_ITEM));
+            androidx.core.content.ContextCompat.registerReceiver(getContext(), flashItemReceiver, new IntentFilter(ACTION_FLASH_ACCOUNT_ITEM), androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED);
         } catch (Exception e) {
             e.printStackTrace();
         }
@@ -102,12 +104,14 @@ public class MainFragment extends Fragment implements View.OnClickListener, FtpS
         tv_port = view.findViewById(R.id.port_att);
         tv_charset = view.findViewById(R.id.charset_att);
         cb_wakelock = view.findViewById(R.id.wakelock_cb);
+        cb_show_hidden_files = view.findViewById(R.id.show_hidden_files_cb);
         tv_login_mode = view.findViewById(R.id.setting_area_value);
 
         viewGroup_main.setOnClickListener(this);
         viewGroup_port.setOnClickListener(this);
         viewGroup_charset.setOnClickListener(this);
         viewGroup_wakelock.setOnClickListener(this);
+        view.findViewById(R.id.show_hidden_files_area).setOnClickListener(this);
         viewGroup_battery.setOnClickListener(this);
         viewGroup_addresses.setOnClickListener(this);
         viewGroup_more.setOnClickListener(this);
@@ -126,152 +130,140 @@ public class MainFragment extends Fragment implements View.OnClickListener, FtpS
     @Override
     public void onClick(View v) {
         if (getContext() == null || getActivity() == null || getView() == null) return;
-        switch (v.getId()) {
-            default:
-                break;
-            case R.id.main_area: {
-                if (!FtpService.isFTPServiceRunning()) {
-                    if (FtpService.startService(getActivity())) {
-                        viewGroup_main.setClickable(false);
-                        switchCompat.setChecked(true);
-                        switchCompat.setEnabled(false);
-                        tv_main.setText(getResources().getString(R.string.attention_opening_ftp));
-                    }
-                } else {
+        int viewId = v.getId();
+        if (viewId == R.id.main_area) {
+            if (!FtpService.isFTPServiceRunning()) {
+                if (FtpService.startService(getActivity())) {
                     viewGroup_main.setClickable(false);
-                    switchCompat.setChecked(false);
+                    switchCompat.setChecked(true);
                     switchCompat.setEnabled(false);
-                    tv_main.setText(getResources().getString(R.string.attention_closing_ftp));
-                    FtpService.stopService();
+                    tv_main.setText(getResources().getString(R.string.attention_opening_ftp));
                 }
+            } else {
+                viewGroup_main.setClickable(false);
+                switchCompat.setChecked(false);
+                switchCompat.setEnabled(false);
+                tv_main.setText(getResources().getString(R.string.attention_closing_ftp));
+                FtpService.stopService();
             }
-            break;
-            case R.id.port_area: {
-                if (FtpService.isFTPServiceRunning()) {
-                    CommonUtils.showSnackBarOfFtpServiceIsRunning(getActivity());
-                    return;
-                }
-                View dialogView = LayoutInflater.from(getActivity()).inflate(R.layout.layout_with_edittext, null);
-                final EditText edit = dialogView.findViewById(R.id.dialog_edittext);
-                edit.setInputType(InputType.TYPE_CLASS_NUMBER);
-                edit.setSingleLine(true);
-                edit.setHint(getResources().getString(R.string.item_port_hint));
-                edit.setText(String.valueOf(settings.getInt(Constants.PreferenceConsts.PORT_NUMBER, Constants.PreferenceConsts.PORT_NUMBER_DEFAULT)));
-                final AlertDialog dialog = new AlertDialog.Builder(getActivity())
-                        .setTitle(getResources().getString(R.string.item_port))
-                        .setView(dialogView)
-                        .setPositiveButton(getResources().getString(R.string.dialog_button_confirm), null)
-                        .setNegativeButton(getResources().getString(R.string.dialog_button_cancel), new DialogInterface.OnClickListener() {
-                            @Override
-                            public void onClick(DialogInterface dialog, int which) {
+        } else if (viewId == R.id.port_area) {
+            if (FtpService.isFTPServiceRunning()) {
+                CommonUtils.showSnackBarOfFtpServiceIsRunning(getActivity());
+                return;
+            }
+            View dialogView = LayoutInflater.from(getActivity()).inflate(R.layout.layout_with_edittext, null);
+            final EditText edit = dialogView.findViewById(R.id.dialog_edittext);
+            edit.setInputType(InputType.TYPE_CLASS_NUMBER);
+            edit.setSingleLine(true);
+            edit.setHint(getResources().getString(R.string.item_port_hint));
+            edit.setText(String.valueOf(settings.getInt(Constants.PreferenceConsts.PORT_NUMBER, Constants.PreferenceConsts.PORT_NUMBER_DEFAULT)));
+            final AlertDialog dialog = new AlertDialog.Builder(getActivity())
+                    .setTitle(getResources().getString(R.string.item_port))
+                    .setView(dialogView)
+                    .setPositiveButton(getResources().getString(R.string.dialog_button_confirm), null)
+                    .setNegativeButton(getResources().getString(R.string.dialog_button_cancel), new DialogInterface.OnClickListener() {
+                        @Override
+                        public void onClick(DialogInterface dialog, int which) {
 
-                            }
-                        })
-                        .show();
-                dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(new View.OnClickListener() {
-                    @Override
-                    public void onClick(View v) {
-                        int port = 5656;
-                        try {
-                            port = Integer.parseInt(edit.getText().toString().trim());
-                            if (!(port >= 1024 && port <= 65535)) {
-                                Toast.makeText(getActivity(), getResources().getString(R.string.attention_port_number_out_of_range), Toast.LENGTH_SHORT).show();
-                                return;
-                            }
-                        } catch (Exception e) {
-                            e.printStackTrace();
-                            Toast.makeText(getActivity(), getResources().getString(R.string.attention_invalid_port_number), Toast.LENGTH_SHORT).show();
+                        }
+                    })
+                    .show();
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    int port = Constants.PreferenceConsts.PORT_NUMBER_DEFAULT;
+                    try {
+                        port = Integer.parseInt(edit.getText().toString().trim());
+                        if (!(port >= 1024 && port <= 65535)) {
+                            Toast.makeText(getActivity(), getResources().getString(R.string.attention_port_number_out_of_range), Toast.LENGTH_SHORT).show();
                             return;
                         }
-                        if (FtpService.isFTPServiceRunning()) {
-                            Toast.makeText(getActivity(), getResources().getString(R.string.attention_ftp_is_running), Toast.LENGTH_SHORT).show();
-                            return;
-                        }
-                        editor.putInt(Constants.PreferenceConsts.PORT_NUMBER, port);
-                        editor.apply();
-                        dialog.cancel();
-                        tv_port.setText(String.valueOf(port));
+                    } catch (Exception e) {
+                        e.printStackTrace();
+                        Toast.makeText(getActivity(), getResources().getString(R.string.attention_invalid_port_number), Toast.LENGTH_SHORT).show();
+                        return;
                     }
-                });
-            }
-            break;
-            case R.id.charset_area: {
-                if (FtpService.isFTPServiceRunning()) {
-                    CommonUtils.showSnackBarOfFtpServiceIsRunning(getActivity());
-                    return;
-                }
-                final AlertDialog dialog = new AlertDialog.Builder(getActivity())
-                        .setTitle(getResources().getString(R.string.item_charset))
-                        .setView(R.layout.layout_dialog_charset)
-                        .show();
-                RadioButton ra_utf = dialog.findViewById(R.id.charset_selection_utf);
-                RadioButton ra_gbk = dialog.findViewById(R.id.charset_selection_gbk);
-                String selection = settings.getString(Constants.PreferenceConsts.CHARSET_TYPE, Constants.PreferenceConsts.CHARSET_TYPE_DEFAULT);
-                if (ra_utf != null) ra_utf.setChecked(Constants.Charset.CHAR_UTF.equals(selection));
-                if (ra_gbk != null) ra_gbk.setChecked(Constants.Charset.CHAR_GBK.equals(selection));
-                if (ra_utf != null) ra_utf.setOnClickListener(new View.OnClickListener() {
-                    @Override
-                    public void onClick(View v) {
-                        editor.putString(Constants.PreferenceConsts.CHARSET_TYPE, Constants.Charset.CHAR_UTF);
-                        editor.apply();
-                        dialog.cancel();
-                        if (getActivity() != null)
-                            tv_charset.setText(CommonUtils.getDisplayCharsetValue(getActivity()));
+                    if (FtpService.isFTPServiceRunning()) {
+                        Toast.makeText(getActivity(), getResources().getString(R.string.attention_ftp_is_running), Toast.LENGTH_SHORT).show();
+                        return;
                     }
-                });
-                if (ra_gbk != null) ra_gbk.setOnClickListener(new View.OnClickListener() {
-                    @Override
-                    public void onClick(View v) {
-                        editor.putString(Constants.PreferenceConsts.CHARSET_TYPE, Constants.Charset.CHAR_GBK);
-                        editor.apply();
-                        dialog.cancel();
-                        if (getActivity() != null)
-                            tv_charset.setText(CommonUtils.getDisplayCharsetValue(getActivity()));
-                    }
-                });
-            }
-            break;
-            case R.id.wakelock_area: {
-                if (settings.getBoolean(Constants.PreferenceConsts.WAKE_LOCK, Constants.PreferenceConsts.WAKE_LOCK_DEFAULT)) {
-                    cb_wakelock.setChecked(false);
-                    FtpService.sendEmptyMessage(FtpService.MESSAGE_WAKELOCK_RELEASE);
-                    editor.putBoolean(Constants.PreferenceConsts.WAKE_LOCK, false);
+                    editor.putInt(Constants.PreferenceConsts.PORT_NUMBER, port);
                     editor.apply();
-                } else {
-                    cb_wakelock.setChecked(true);
-                    FtpService.sendEmptyMessage(FtpService.MESSAGE_WAKELOCK_ACQUIRE);
-                    editor.putBoolean(Constants.PreferenceConsts.WAKE_LOCK, true);
+                    dialog.cancel();
+                    tv_port.setText(String.valueOf(port));
+                }
+            });
+        } else if (viewId == R.id.charset_area) {
+            if (FtpService.isFTPServiceRunning()) {
+                CommonUtils.showSnackBarOfFtpServiceIsRunning(getActivity());
+                return;
+            }
+            final AlertDialog dialog = new AlertDialog.Builder(getActivity())
+                    .setTitle(getResources().getString(R.string.item_charset))
+                    .setView(R.layout.layout_dialog_charset)
+                    .show();
+            RadioButton ra_utf = dialog.findViewById(R.id.charset_selection_utf);
+            RadioButton ra_gbk = dialog.findViewById(R.id.charset_selection_gbk);
+            String selection = settings.getString(Constants.PreferenceConsts.CHARSET_TYPE, Constants.PreferenceConsts.CHARSET_TYPE_DEFAULT);
+            if (ra_utf != null) ra_utf.setChecked(Constants.Charset.CHAR_UTF.equals(selection));
+            if (ra_gbk != null) ra_gbk.setChecked(Constants.Charset.CHAR_GBK.equals(selection));
+            if (ra_utf != null) ra_utf.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    editor.putString(Constants.PreferenceConsts.CHARSET_TYPE, Constants.Charset.CHAR_UTF);
                     editor.apply();
+                    dialog.cancel();
+                    if (getActivity() != null)
+                        tv_charset.setText(CommonUtils.getDisplayCharsetValue(getActivity()));
                 }
-            }
-            break;
-            case R.id.setting_area: {
-                getActivity().startActivityForResult(new Intent(getActivity(), ServiceAccountActivity.class), 0);
-            }
-            break;
-            case R.id.ftp_addresses_area: {
-                if (!FtpService.isFTPServiceRunning()) {
-                    return;
+            });
+            if (ra_gbk != null) ra_gbk.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    editor.putString(Constants.PreferenceConsts.CHARSET_TYPE, Constants.Charset.CHAR_GBK);
+                    editor.apply();
+                    dialog.cancel();
+                    if (getActivity() != null)
+                        tv_charset.setText(CommonUtils.getDisplayCharsetValue(getActivity()));
                 }
-                new FtpAddressesDialog(getActivity()).show();
+            });
+        } else if (viewId == R.id.show_hidden_files_area) {
+            boolean show = !settings.getBoolean(Constants.PreferenceConsts.SHOW_HIDDEN_FILES,
+                    Constants.PreferenceConsts.SHOW_HIDDEN_FILES_DEFAULT);
+            editor.putBoolean(Constants.PreferenceConsts.SHOW_HIDDEN_FILES, show).apply();
+            VisibleFileFilter.setShowHiddenFiles(show);
+            cb_show_hidden_files.setChecked(show);
+        } else if (viewId == R.id.wakelock_area) {
+            if (settings.getBoolean(Constants.PreferenceConsts.WAKE_LOCK, Constants.PreferenceConsts.WAKE_LOCK_DEFAULT)) {
+                cb_wakelock.setChecked(false);
+                FtpService.sendEmptyMessage(FtpService.MESSAGE_WAKELOCK_RELEASE);
+                editor.putBoolean(Constants.PreferenceConsts.WAKE_LOCK, false);
+                editor.apply();
+            } else {
+                cb_wakelock.setChecked(true);
+                FtpService.sendEmptyMessage(FtpService.MESSAGE_WAKELOCK_ACQUIRE);
+                editor.putBoolean(Constants.PreferenceConsts.WAKE_LOCK, true);
+                editor.apply();
             }
-            break;
-            case R.id.anonymous_connect_num_area: {
-                if (FtpService.isFTPServiceRunning()) {
-                    CommonUtils.showSnackBarOfFtpServiceIsRunning(getActivity());
-                    return;
-                }
-                inlineMethod(Constants.PreferenceConsts.MAX_ANONYMOUS_NUM, R.string.item_anonymous_num);
+        } else if (viewId == R.id.setting_area) {
+            getActivity().startActivityForResult(new Intent(getActivity(), ServiceAccountActivity.class), 0);
+        } else if (viewId == R.id.ftp_addresses_area) {
+            if (!FtpService.isFTPServiceRunning()) {
+                return;
             }
-            break;
-            case R.id.login_connect_num_area: {
-                if (FtpService.isFTPServiceRunning()) {
-                    CommonUtils.showSnackBarOfFtpServiceIsRunning(getActivity());
-                    return;
-                }
-                inlineMethod(Constants.PreferenceConsts.MAX_LOGIN_NUM, R.string.item_login_num);
+            new FtpAddressesDialog(getActivity()).show();
+        } else if (viewId == R.id.anonymous_connect_num_area) {
+            if (FtpService.isFTPServiceRunning()) {
+                CommonUtils.showSnackBarOfFtpServiceIsRunning(getActivity());
+                return;
             }
-            break;
+            inlineMethod(Constants.PreferenceConsts.MAX_ANONYMOUS_NUM, R.string.item_anonymous_num);
+        } else if (viewId == R.id.login_connect_num_area) {
+            if (FtpService.isFTPServiceRunning()) {
+                CommonUtils.showSnackBarOfFtpServiceIsRunning(getActivity());
+                return;
+            }
+            inlineMethod(Constants.PreferenceConsts.MAX_LOGIN_NUM, R.string.item_login_num);
         }
     }
 
@@ -406,6 +398,8 @@ public class MainFragment extends Fragment implements View.OnClickListener, FtpS
         tv_port.setText(String.valueOf(settings.getInt(Constants.PreferenceConsts.PORT_NUMBER, Constants.PreferenceConsts.PORT_NUMBER_DEFAULT)));
         tv_charset.setText(CommonUtils.getDisplayCharsetValue(getActivity()));
         cb_wakelock.setChecked(settings.getBoolean(Constants.PreferenceConsts.WAKE_LOCK, Constants.PreferenceConsts.WAKE_LOCK_DEFAULT));
+        cb_show_hidden_files.setChecked(settings.getBoolean(Constants.PreferenceConsts.SHOW_HIDDEN_FILES,
+                Constants.PreferenceConsts.SHOW_HIDDEN_FILES_DEFAULT));
         viewGroup_addresses.setVisibility(FtpService.isFTPServiceRunning() ? View.VISIBLE : View.GONE);
         tv_login_mode.setText(getContext().getResources().getString(CommonUtils.isAnonymousMode(getContext()) ?
                 R.string.item_account_settings_anonymous_mode : R.string.item_account_settings_login_mode));

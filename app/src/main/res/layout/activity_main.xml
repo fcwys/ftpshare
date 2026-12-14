@@ -21,7 +21,14 @@
         android:layout_marginEnd="0dp"
         android:background="?android:attr/windowBackground"
         app:itemIconTint="@color/selector_bottom_nav"
+        app:itemIconSize="24dp"
         app:itemTextColor="@color/selector_bottom_nav"
+        app:itemTextAppearanceActive="@style/BottomNavigationLabel"
+        app:itemTextAppearanceInactive="@style/BottomNavigationLabel"
+        app:itemTextAppearanceActiveBoldEnabled="false"
+        app:itemHorizontalTranslationEnabled="false"
+        app:itemActiveIndicatorStyle="@null"
+        app:labelVisibilityMode="labeled"
         app:menu="@menu/navigation" />
 
     <include

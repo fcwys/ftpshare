@@ -2,7 +2,8 @@
 <RelativeLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools"
     android:layout_width="match_parent"
-    android:layout_height="60dp"
+    android:layout_height="wrap_content"
+    android:minHeight="60dp"
     android:background="?attr/selectableItemBackground">
 
     <TextView
@@ -11,11 +12,14 @@
         android:layout_height="wrap_content"
         android:layout_centerVertical="true"
         android:layout_marginLeft="15dp"
+        android:layout_marginRight="15dp"
+        android:layout_marginTop="12dp"
+        android:layout_marginBottom="12dp"
         android:clickable="false"
         android:focusable="false"
         android:textColor="@color/colorAccent"
         android:textSize="15sp"
-        tools:text="ftp://192.168.1.101:5656" />
+        tools:text="ftp://192.168.1.101:2121" />
 
     <View
         android:layout_width="match_parent"

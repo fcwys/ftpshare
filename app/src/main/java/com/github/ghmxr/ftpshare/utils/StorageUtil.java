@@ -29,7 +29,7 @@ public class StorageUtil {
     public static List<String> getAvailableStoragePaths() {
         try {
             List<String> paths = new ArrayList<>();
-            String mainStorage = getMainStoragePath().toLowerCase(Locale.getDefault()).trim();
+            String mainStorage = getMainStoragePath().trim();
             try {
                 paths.add(mainStorage);
             } catch (Exception e) {
@@ -49,7 +49,7 @@ public class StorageUtil {
 
                     String items[] = line.split(" ");
                     if (items != null && items.length > 1) {
-                        String path = items[1].toLowerCase(Locale.getDefault());
+                        String path = items[1];
                         if (!path.toLowerCase(Locale.getDefault()).trim().equals(mainStorage))
                             paths.add(path);
                     }
@@ -73,8 +73,8 @@ public class StorageUtil {
             if (exFiles != null) {
                 for (File file : exFiles) {
                     try {
-                        String path = file.getAbsolutePath().toLowerCase();
-                        path = path.substring(0, path.indexOf("/android/data"));
+                        String path = file.getAbsolutePath();
+                        path = path.substring(0, path.indexOf("/Android/data"));
                         arrayList.add(path);
                     } catch (Exception e) {
                         e.printStackTrace();

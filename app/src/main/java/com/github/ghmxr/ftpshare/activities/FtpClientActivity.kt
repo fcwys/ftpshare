@@ -80,8 +80,8 @@ class FtpClientActivity : BaseActivity() {
         }
     }
 
-    override fun onBackPressed() {
-        if (!backToLast()) super.onBackPressed()
+    override fun handleBackNavigation() {
+        if (!backToLast()) super.handleBackNavigation()
     }
 
     override fun onCreateOptionsMenu(menu: Menu?): Boolean {
@@ -90,13 +90,13 @@ class FtpClientActivity : BaseActivity() {
         return super.onCreateOptionsMenu(menu)
     }
 
-    override fun onOptionsItemSelected(item: MenuItem?): Boolean {
+    override fun onOptionsItemSelected(item: MenuItem): Boolean {
         if (item?.itemId == R.id.action_close) {
             setResult(RESULT_CANCELED)
             finish()
         }
         if (item?.itemId == android.R.id.home) {
-            onBackPressed()
+            onBackPressedDispatcher.onBackPressed()
         }
         if (item?.itemId == R.id.action_new_folder) {
             createAlertDialogBuilder(resources.getString(R.string.word_new_folder), resources.getString(R.string.word_new_folder), resources.getString(R.string.dialog_new_folder_hint))
@@ -245,6 +245,7 @@ class FtpClientActivity : BaseActivity() {
 
     private var selectedDownloadFtpFiles: Array<FTPFile>? = null
     private fun downloadSelectedFiles(files: Array<FTPFile>) {
+        if (!com.github.ghmxr.ftpshare.utils.StorageAccess.ensure(this)) return
         selectedDownloadFtpFiles = files
         if (bean?.downloadConfirm == true) {
             /*val dialog = DialogOfFolderSelector(this@FtpClientActivity, bean!!.downloadPath)

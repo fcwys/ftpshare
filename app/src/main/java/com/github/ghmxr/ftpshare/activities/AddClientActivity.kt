@@ -23,7 +23,7 @@ class AddClientActivity : ClientInfoActivity() {
         return super.onCreateOptionsMenu(menu)
     }
 
-    override fun onOptionsItemSelected(item: MenuItem?): Boolean {
+    override fun onOptionsItemSelected(item: MenuItem): Boolean {
         if (item?.itemId == R.id.action_account_add_save) {
             if (saveOrUpdateClientBean()) {
                 setResult(RESULT_OK)
@@ -33,13 +33,13 @@ class AddClientActivity : ClientInfoActivity() {
         return super.onOptionsItemSelected(item)
     }
 
-    override fun onBackPressed() {
+    override fun handleBackNavigation() {
         val current = System.currentTimeMillis()
         if (current - lastClick > 2000L) {
             lastClick = current
             Snackbar.make(findViewById(android.R.id.content), resources.getString(R.string.attention_changes_confirm), Snackbar.LENGTH_SHORT).show()
             return
         }
-        super.onBackPressed()
+        super.handleBackNavigation()
     }
 }

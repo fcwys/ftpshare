@@ -51,7 +51,7 @@ class ClientFragment : androidx.fragment.app.Fragment() {
         super.onCreate(savedInstanceState)
         context?.let {
             try {
-                it.registerReceiver(refreshListReceiver, IntentFilter(ACTION_REFRESH_LIST))
+                androidx.core.content.ContextCompat.registerReceiver(it, refreshListReceiver, IntentFilter(ACTION_REFRESH_LIST), androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED)
             } catch (e: Exception) {
             }
         }

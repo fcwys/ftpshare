@@ -6,18 +6,53 @@ import org.apache.ftpserver.command.impl.listing.FileFilter;
 import org.apache.ftpserver.command.impl.listing.VisibleFileFilter;
 import org.apache.ftpserver.ftplet.FtpFile;
 import org.junit.Test;
+import org.junit.Before;
+import org.junit.After;
 
 public final class HiddenFileFilterRepro {
+    @Before
+    @After
+    public void resetVisibility() {
+        VisibleFileFilter.setShowHiddenFiles(false);
+    }
+
     @Test
-    public void defaultListingIncludesHiddenFiles() {
-        assertTrue(new VisibleFileFilter().accept(ftpFile(true)));
+    public void defaultListingHidesHiddenFiles() {
+        assertFalse(new VisibleFileFilter().accept(ftpFile(true)));
+        assertTrue(new VisibleFileFilter().accept(ftpFile(false)));
     }
 
     @Test
     public void wrappedFilterIsStillApplied() {
+        VisibleFileFilter.setShowHiddenFiles(true);
         FileFilter rejectAll = file -> false;
 
         assertFalse(new VisibleFileFilter(rejectAll).accept(ftpFile(true)));
+    }
+
+    @Test
+    public void hidingFilesExcludesHiddenFilesButKeepsVisibleFiles() {
+        VisibleFileFilter.setShowHiddenFiles(false);
+        VisibleFileFilter filter = new VisibleFileFilter();
+
+        assertFalse(filter.accept(ftpFile(true)));
+        assertTrue(filter.accept(ftpFile(false)));
+    }
+
+    @Test
+    public void changingSettingUpdatesExistingFilters() {
+        VisibleFileFilter filter = new VisibleFileFilter();
+        VisibleFileFilter.setShowHiddenFiles(false);
+        assertFalse(filter.accept(ftpFile(true)));
+
+        VisibleFileFilter.setShowHiddenFiles(true);
+        assertTrue(filter.accept(ftpFile(true)));
+    }
+
+    @Test
+    public void hidingFilesStillAppliesWrappedFilterToVisibleFiles() {
+        VisibleFileFilter.setShowHiddenFiles(false);
+        assertFalse(new VisibleFileFilter(file -> false).accept(ftpFile(false)));
     }
 
     private static FtpFile ftpFile(boolean hidden) {

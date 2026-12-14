@@ -2,14 +2,13 @@ package com.github.ghmxr.ftpshare.services;
 
 import android.Manifest;
 import android.app.Activity;
-import android.app.NotificationChannel;
-import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.app.Service;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.res.Configuration;
 import android.database.Cursor;
 import android.database.sqlite.SQLiteDatabase;
 import android.net.Uri;
@@ -17,6 +16,7 @@ import android.os.Build;
 import android.os.CountDownTimer;
 import android.os.Handler;
 import android.os.IBinder;
+import android.os.Looper;
 import android.os.Message;
 import android.os.PowerManager;
 import android.view.View;
@@ -32,6 +32,9 @@ import com.github.ghmxr.ftpshare.MyApplication;
 import com.github.ghmxr.ftpshare.R;
 import com.github.ghmxr.ftpshare.activities.MainActivity;
 import com.github.ghmxr.ftpshare.data.AccountItem;
+import com.github.ghmxr.ftpshare.data.AccountPermissions;
+import com.github.ghmxr.ftpshare.ftpclient.AccountPermissionFtplet;
+import com.github.ghmxr.ftpshare.utils.AnonymousPermissions;
 import com.github.ghmxr.ftpshare.fragments.MainFragment;
 import com.github.ghmxr.ftpshare.utils.CommonUtils;
 import com.github.ghmxr.ftpshare.utils.MySQLiteOpenHelper;
@@ -50,6 +53,8 @@ import org.apache.ftpserver.usermanager.impl.WritePermission;
 import java.util.ArrayList;
 import java.util.LinkedList;
 import java.util.List;
+import java.util.Map;
+import java.util.HashMap;
 
 public class FtpService extends Service implements NetworkStatusMonitor.NetworkStatusCallback {
     public static final int MESSAGE_START_FTP_COMPLETE = 1;
@@ -58,14 +63,17 @@ public class FtpService extends Service implements NetworkStatusMonitor.NetworkS
     public static final int MESSAGE_WAKELOCK_RELEASE = 6;
     public static final String ACTION_STOP_SERVICE = MyApplication.getGlobalBaseContext().getPackageName() + ":stop_ftp_service";
     private static final LinkedList<OnFTPServiceStatusChangedListener> listeners = new LinkedList<>();
-    private static FtpServer server;//this static field is guarded by FtpService.class
+    private static volatile FtpServer server;//this static field is guarded by FtpService.class
     private static PowerManager.WakeLock wakeLock;
-    private static FtpService ftpService;
+    private static volatile FtpService ftpService;
     private static MyHandler handler;
     private boolean isIgnoreAutoDisconnect = false;
     private int countSeconds = 0;
     //private final Handler countHandler=new Handler();
     private CountDownTimer countDownTimer;
+    private final Handler notificationHandler = new Handler(Looper.getMainLooper());
+    private volatile boolean destroyed;
+    private FtpServer ownedServer;
 
     /**
      * 如果FTP Service 没有实例将创建实例并启动
@@ -76,10 +84,18 @@ public class FtpService extends Service implements NetworkStatusMonitor.NetworkS
         if (!beforeStartCheck(context)) {
             return false;
         }
+        if (context instanceof Activity) {
+            com.github.ghmxr.ftpshare.utils.NotificationAccess.requestIfNeeded((Activity) context);
+        }
         if (ftpService == null) {
+            try {
             if (Build.VERSION.SDK_INT >= 26)
                 context.startForegroundService(new Intent(context, FtpService.class));
             else context.startService(new Intent(context, FtpService.class));
+            } catch (RuntimeException e) {
+                Toast.makeText(context, R.string.service_start_blocked, Toast.LENGTH_LONG).show();
+                return false;
+            }
         }
         return true;
     }
@@ -92,23 +108,11 @@ public class FtpService extends Service implements NetworkStatusMonitor.NetworkS
      * @return true - 检查正常  -false 账户错误或者没有权限
      */
     private static boolean beforeStartCheck(@NonNull Context context) {
-        if (Build.VERSION.SDK_INT >= 23 && PermissionChecker.checkSelfPermission(context, Manifest.permission.WRITE_EXTERNAL_STORAGE) != PermissionChecker.PERMISSION_GRANTED) {
+        if (!com.github.ghmxr.ftpshare.utils.StorageAccess.hasAccess(context)) {
             if (context instanceof Activity) {
-                final Activity activity = (Activity) context;
-                Snackbar snackbar = Snackbar.make(activity.findViewById(android.R.id.content), activity.getResources().getString(R.string.permission_write_external), Snackbar.LENGTH_SHORT);
-                snackbar.setAction(activity.getResources().getString(R.string.snackbar_action_goto), new View.OnClickListener() {
-                    @Override
-                    public void onClick(View v) {
-                        Intent appdetail = new Intent();
-                        appdetail.setAction(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS);
-                        appdetail.setData(Uri.fromParts("package", activity.getApplication().getPackageName(), null));
-                        activity.startActivity(appdetail);
-                    }
-                });
-                snackbar.show();
-                activity.requestPermissions(new String[]{Manifest.permission.WRITE_EXTERNAL_STORAGE}, 0);
+                com.github.ghmxr.ftpshare.utils.StorageAccess.ensure((Activity) context);
             } else {
-                Toast.makeText(context, context.getResources().getString(R.string.permission_write_external), Toast.LENGTH_SHORT).show();
+                Toast.makeText(context, R.string.permission_write_external, Toast.LENGTH_SHORT).show();
             }
             return false;
         }
@@ -121,7 +125,7 @@ public class FtpService extends Service implements NetworkStatusMonitor.NetworkS
             } else {
                 Toast.makeText(context, context.getResources().getString(R.string.attention_no_user_account), Toast.LENGTH_SHORT).show();
             }
-            context.sendBroadcast(new Intent(MainFragment.ACTION_FLASH_ACCOUNT_ITEM));
+            context.sendBroadcast(new Intent(MainFragment.ACTION_FLASH_ACCOUNT_ITEM).setPackage(context.getPackageName()));
             return false;
         }
         return true;
@@ -135,11 +139,13 @@ public class FtpService extends Service implements NetworkStatusMonitor.NetworkS
             while (cursor.moveToNext()) {
                 try {
                     AccountItem item = new AccountItem();
-                    item.id = cursor.getInt(cursor.getColumnIndex(Constants.SQLConsts.COLUMN_ID));
-                    item.account = cursor.getString(cursor.getColumnIndex(Constants.SQLConsts.COLUMN_ACCOUNT_NAME));
-                    item.password = cursor.getString(cursor.getColumnIndex(Constants.SQLConsts.COLUMN_PASSWORD));
-                    item.path = cursor.getString(cursor.getColumnIndex(Constants.SQLConsts.COLUMN_PATH));
-                    item.writable = cursor.getInt(cursor.getColumnIndex(Constants.SQLConsts.COLUMN_WRITABLE)) == 1;
+                    item.id = cursor.getInt(cursor.getColumnIndexOrThrow(Constants.SQLConsts.COLUMN_ID));
+                    item.account = cursor.getString(cursor.getColumnIndexOrThrow(Constants.SQLConsts.COLUMN_ACCOUNT_NAME));
+                    item.password = cursor.getString(cursor.getColumnIndexOrThrow(Constants.SQLConsts.COLUMN_PASSWORD));
+                    item.path = cursor.getString(cursor.getColumnIndexOrThrow(Constants.SQLConsts.COLUMN_PATH));
+                    item.writable = cursor.getInt(cursor.getColumnIndexOrThrow(Constants.SQLConsts.COLUMN_WRITABLE)) == 1;
+                    item.advancedPermissions = cursor.getInt(cursor.getColumnIndexOrThrow(Constants.SQLConsts.COLUMN_PERMISSION_ADVANCED)) == 1;
+                    item.permissionMask = cursor.getInt(cursor.getColumnIndexOrThrow(Constants.SQLConsts.COLUMN_PERMISSION_MASK));
                     list.add(item);
                 } catch (Exception e) {
                     e.printStackTrace();
@@ -262,7 +268,7 @@ public class FtpService extends Service implements NetworkStatusMonitor.NetworkS
         if (ftpService == null) return;
         CommonUtils.updateResourcesOfContext(ftpService);
         ftpService.makeThisForeground(ftpService.getResources().getString(R.string.notification_title),
-                ftpService.getResources().getString(R.string.ftp_status_running_head) + CommonUtils.getFTPServiceDisplayAddress(ftpService));
+                CommonUtils.getFTPServiceDisplayAddress(ftpService));
     }
 
     @Override
@@ -284,13 +290,15 @@ public class FtpService extends Service implements NetworkStatusMonitor.NetworkS
             public void run() {
                 try {
                     startFTPService(isAnonymousMode, accountItems);
-                    sendEmptyMessage(MESSAGE_START_FTP_COMPLETE);
+                    notificationHandler.post(() -> {
+                        if (!destroyed) processMessage(Message.obtain(null, MESSAGE_START_FTP_COMPLETE));
+                    });
                 } catch (Exception e) {
                     e.printStackTrace();
                     Message msg = new Message();
                     msg.what = MESSAGE_START_FTP_ERROR;
                     msg.obj = e;
-                    sendMessage(msg);
+                    notificationHandler.post(() -> { if (!destroyed) processMessage(msg); });
                 }
             }
         }).start();
@@ -308,9 +316,15 @@ public class FtpService extends Service implements NetworkStatusMonitor.NetworkS
     }
 
     @Override
+    public void onConfigurationChanged(Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        refreshOngoingNotification();
+    }
+
+    @Override
     public void onNetworkStatusRefreshed() {
         makeThisForeground(getResources().getString(R.string.notification_title),
-                getResources().getString(R.string.ftp_status_running_head) + CommonUtils.getFTPServiceDisplayAddress(this));
+                CommonUtils.getFTPServiceDisplayAddress(this));
     }
 
     @Override
@@ -355,16 +369,20 @@ public class FtpService extends Service implements NetworkStatusMonitor.NetworkS
     }
 
     private void startFTPService(boolean isAnonymousMode, List<AccountItem> list) throws Exception {
+        com.github.ghmxr.ftpshare.ftpclient.ServerEncoding.set(getCharsetFromSharedPreferences());
         FtpServerFactory factory = new FtpServerFactory();
         SharedPreferences settings = getSharedPreferences(Constants.PreferenceConsts.FILE_NAME, Context.MODE_PRIVATE);
         List<Authority> authorities_writable = new ArrayList<>();
         authorities_writable.add(new WritePermission());
+        Map<String, AccountPermissions> policies = new HashMap<>();
         if (isAnonymousMode) {
             BaseUser baseUser = new BaseUser();
             baseUser.setName(Constants.FTPConsts.NAME_ANONYMOUS);
             baseUser.setPassword("");
             baseUser.setHomeDirectory(settings.getString(Constants.PreferenceConsts.ANONYMOUS_MODE_PATH, Constants.PreferenceConsts.ANONYMOUS_MODE_PATH_DEFAULT));
-            if (settings.getBoolean(Constants.PreferenceConsts.ANONYMOUS_MODE_WRITABLE, Constants.PreferenceConsts.ANONYMOUS_MODE_WRITABLE_DEFAULT)) {
+            AccountPermissions permissions = AnonymousPermissions.read(settings);
+            policies.put(Constants.FTPConsts.NAME_ANONYMOUS, permissions);
+            if (permissions.hasWritePermission()) {
                 baseUser.setAuthorities(authorities_writable);
             }
             factory.getUserManager().save(baseUser);
@@ -374,50 +392,75 @@ public class FtpService extends Service implements NetworkStatusMonitor.NetworkS
                 baseUser.setName(item.account);
                 baseUser.setPassword(item.password);
                 baseUser.setHomeDirectory(item.path);
-                if (item.writable) baseUser.setAuthorities(authorities_writable);
+                if (item.hasWritePermission()) baseUser.setAuthorities(authorities_writable);
+                policies.put(item.account, item);
                 factory.getUserManager().save(baseUser);
             }
         }
+
+        Map<String, org.apache.ftpserver.ftplet.Ftplet> ftplets = new HashMap<>();
+        ftplets.put("accountPermissions", new AccountPermissionFtplet(policies));
+        factory.setFtplets(ftplets);
 
         ListenerFactory lfactory = new ListenerFactory();
         lfactory.setPort(settings.getInt(Constants.PreferenceConsts.PORT_NUMBER, Constants.PreferenceConsts.PORT_NUMBER_DEFAULT)); //设置端口号 非ROOT不可使用1024以下的端口
         factory.addListener("default", lfactory.createListener());
         MyConnectionConfig connectionConfig = new MyConnectionConfig();
-        connectionConfig.setAnonymousEnabled(isAnonymousMode);
-        connectionConfig.setMaxAnonymousLogins(settings.getInt(Constants.PreferenceConsts.MAX_LOGIN_NUM, 10));
+        connectionConfig.setAnonymousEnabled(policies.containsKey(Constants.FTPConsts.NAME_ANONYMOUS));
+        connectionConfig.setMaxAnonymousLogins(settings.getInt(Constants.PreferenceConsts.MAX_ANONYMOUS_NUM, 10));
         connectionConfig.setMaxLogins(settings.getInt(Constants.PreferenceConsts.MAX_LOGIN_NUM, 10));
         factory.setConnectionConfig(connectionConfig);
 
         synchronized (FtpService.class) {
+            if (destroyed) return;
             try {
                 if (server != null) server.stop();
             } catch (Exception e) {
             }
-            server = factory.createServer();
-            server.start();
+            FtpServer candidate = factory.createServer();
+            try {
+                candidate.start();
+                if (destroyed) { candidate.stop(); return; }
+                ownedServer = candidate;
+                server = candidate;
+            } catch (Exception e) {
+                candidate.stop();
+                throw e;
+            }
         }
     }
 
     private void makeThisForeground(String title, String content) {
+        if (destroyed) return;
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            notificationHandler.post(() -> makeThisForeground(title, content));
+            return;
+        }
         try {
-            NotificationManager manager = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
-            if (Build.VERSION.SDK_INT >= 26) {
-                NotificationChannel channel = new NotificationChannel("default"
-                        , getResources().getString(R.string.notification_channel_foreground_service)
-                        , NotificationManager.IMPORTANCE_NONE);
-                manager.createNotificationChannel(channel);
-            }
-            NotificationCompat.Builder builder = new NotificationCompat.Builder(this, "default");
+            NotificationCompat.Builder builder = new NotificationCompat.Builder(this,
+                    com.github.ghmxr.ftpshare.utils.NotificationAccess.serviceChannel(this));
             builder.setSmallIcon(R.drawable.ic_ex_24dp);
             builder.setContentTitle(title);
             builder.setContentText(content);
+            builder.setOnlyAlertOnce(true);
+            builder.setOngoing(true);
+            builder.setShowWhen(false);
+            builder.setPriority(NotificationCompat.PRIORITY_DEFAULT);
+            builder.setVisibility(NotificationCompat.VISIBILITY_PUBLIC);
+            builder.setCategory(NotificationCompat.CATEGORY_SERVICE);
+            builder.setSound(null);
+            builder.setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE);
             Intent stopIntent = new Intent(this, StopServiceReceiver.class);
             stopIntent.setAction(ACTION_STOP_SERVICE);
-            builder.addAction(R.drawable.ic_stop, getResources().getString(R.string.word_stop), PendingIntent.getBroadcast(this, 0, stopIntent, PendingIntent.FLAG_UPDATE_CURRENT));
-            builder.setContentIntent(PendingIntent.getActivity(this, 0, new Intent(this, MainActivity.class), PendingIntent.FLAG_UPDATE_CURRENT));
-            startForeground(1, builder.build());
+            PendingIntent stopPendingIntent = PendingIntent.getBroadcast(this, 0, stopIntent, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+            builder.addAction(R.drawable.ic_stop, getResources().getString(R.string.word_stop), stopPendingIntent);
+            builder.setContentIntent(PendingIntent.getActivity(this, 0, new Intent(this, MainActivity.class), PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE));
+            androidx.core.app.ServiceCompat.startForeground(this, 1, builder.build(),
+                    Build.VERSION.SDK_INT >= 34
+                            ? android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE : 0);
         } catch (Exception e) {
             e.printStackTrace();
+            stopSelf();
         }
     }
 
@@ -444,7 +487,7 @@ public class FtpService extends Service implements NetworkStatusMonitor.NetworkS
                                 .getInt(Constants.PreferenceConsts.AUTO_STOP_VALUE, Constants.PreferenceConsts.AUTO_STOP_VALUE_DEFAULT));
                     }
                     makeThisForeground(getResources().getString(R.string.notification_title),
-                            getResources().getString(R.string.ftp_status_running_head) + CommonUtils.getFTPServiceDisplayAddress(this));
+                            CommonUtils.getFTPServiceDisplayAddress(this));
                 }
                 break;
                 case MESSAGE_START_FTP_ERROR: {
@@ -486,6 +529,8 @@ public class FtpService extends Service implements NetworkStatusMonitor.NetworkS
 
     @Override
     public void onDestroy() {
+        destroyed = true;
+        notificationHandler.removeCallbacksAndMessages(null);
         super.onDestroy();
         NetworkStatusMonitor.removeNetworkStatusCallback(this);
         new Thread(new Runnable() {
@@ -493,9 +538,10 @@ public class FtpService extends Service implements NetworkStatusMonitor.NetworkS
             public void run() {
                 synchronized (FtpService.class) {
                     try {
-                        if (server != null) {
-                            server.stop();
-                            server = null;
+                        if (ownedServer != null) {
+                            ownedServer.stop();
+                            if (server == ownedServer) server = null;
+                            ownedServer = null;
                         }
                     } catch (Exception e) {
                         e.printStackTrace();
@@ -517,8 +563,10 @@ public class FtpService extends Service implements NetworkStatusMonitor.NetworkS
         if (countDownTimer != null) {
             countDownTimer.cancel();
         }
-        handler = null;
-        ftpService = null;
+        if (ftpService == this) {
+            handler = null;
+            ftpService = null;
+        }
 
         for (OnFTPServiceStatusChangedListener listener : listeners) {
             listener.onFTPServiceDestroyed();

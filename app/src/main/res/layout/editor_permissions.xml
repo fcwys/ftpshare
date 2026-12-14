@@ -1,0 +1,134 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical">
+    <RelativeLayout android:id="@+id/permission_advanced_row"
+        android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:minHeight="70dp" android:background="?attr/selectableItemBackground"
+        android:clickable="true" android:focusable="true">
+        <TextView android:id="@+id/permission_mode_label"
+            android:labelFor="@id/permission_advanced"
+            android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:layout_centerVertical="true" android:layout_alignParentStart="true"
+            android:layout_marginStart="20dp"
+            android:layout_toStartOf="@id/permission_advanced"
+            android:layout_marginEnd="20dp" android:layout_marginTop="20dp" android:layout_marginBottom="20dp"
+            android:text="@string/permission_mode_simple" android:textColor="@color/color_text_dark" android:textSize="15sp" />
+        <androidx.appcompat.widget.SwitchCompat android:id="@+id/permission_advanced"
+            android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:layout_alignParentEnd="true" android:layout_centerVertical="true"
+            android:layout_marginEnd="20dp" android:clickable="true" android:focusable="true" />
+        <View android:layout_width="match_parent" android:layout_height="1px"
+            android:layout_alignParentBottom="true" android:background="@color/color_dividing_line" />
+    </RelativeLayout>
+    <RelativeLayout android:id="@+id/permission_simple_write_row"
+        android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:minHeight="70dp" android:background="?attr/selectableItemBackground"
+        android:clickable="true" android:focusable="true">
+        <TextView
+            android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:layout_centerVertical="true" android:layout_alignParentStart="true"
+            android:layout_marginStart="20dp"
+            android:layout_toStartOf="@id/permission_simple_write"
+            android:layout_marginEnd="20dp" android:layout_marginTop="20dp" android:layout_marginBottom="20dp"
+            android:text="@string/account_writable" android:textColor="@color/color_text_dark" android:textSize="15sp" />
+        <CheckBox android:id="@+id/permission_simple_write"
+            android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:layout_alignParentEnd="true" android:layout_centerVertical="true"
+            android:layout_marginEnd="20dp" android:clickable="false" android:focusable="false" />
+        <View android:layout_width="match_parent" android:layout_height="1px"
+            android:layout_alignParentBottom="true" android:background="@color/color_dividing_line" />
+    </RelativeLayout>
+    <LinearLayout android:id="@+id/permission_advanced_rows" android:layout_width="match_parent"
+        android:layout_height="wrap_content" android:orientation="vertical" android:visibility="gone">
+    <RelativeLayout android:id="@+id/permission_download_row"
+        android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:minHeight="70dp" android:background="?attr/selectableItemBackground"
+        android:clickable="true" android:focusable="true">
+        <TextView
+            android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:layout_centerVertical="true" android:layout_alignParentStart="true"
+            android:layout_marginStart="20dp"
+            android:layout_toStartOf="@id/permission_download"
+            android:layout_marginEnd="20dp" android:layout_marginTop="20dp" android:layout_marginBottom="20dp"
+            android:text="@string/permission_download" android:textColor="@color/color_text_dark" android:textSize="15sp" />
+        <CheckBox android:id="@+id/permission_download"
+            android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:layout_alignParentEnd="true" android:layout_centerVertical="true"
+            android:layout_marginEnd="20dp" android:clickable="false" android:focusable="false" />
+        <View android:layout_width="match_parent" android:layout_height="1px"
+            android:layout_alignParentBottom="true" android:background="@color/color_dividing_line" />
+    </RelativeLayout>
+    <RelativeLayout android:id="@+id/permission_upload_row"
+        android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:minHeight="70dp" android:background="?attr/selectableItemBackground"
+        android:clickable="true" android:focusable="true">
+        <TextView
+            android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:layout_centerVertical="true" android:layout_alignParentStart="true"
+            android:layout_marginStart="20dp"
+            android:layout_toStartOf="@id/permission_upload"
+            android:layout_marginEnd="20dp" android:layout_marginTop="20dp" android:layout_marginBottom="20dp"
+            android:text="@string/permission_upload" android:textColor="@color/color_text_dark" android:textSize="15sp" />
+        <CheckBox android:id="@+id/permission_upload"
+            android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:layout_alignParentEnd="true" android:layout_centerVertical="true"
+            android:layout_marginEnd="20dp" android:clickable="false" android:focusable="false" />
+        <View android:layout_width="match_parent" android:layout_height="1px"
+            android:layout_alignParentBottom="true" android:background="@color/color_dividing_line" />
+    </RelativeLayout>
+    <RelativeLayout android:id="@+id/permission_delete_row"
+        android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:minHeight="70dp" android:background="?attr/selectableItemBackground"
+        android:clickable="true" android:focusable="true">
+        <TextView
+            android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:layout_centerVertical="true" android:layout_alignParentStart="true"
+            android:layout_marginStart="20dp"
+            android:layout_toStartOf="@id/permission_delete"
+            android:layout_marginEnd="20dp" android:layout_marginTop="20dp" android:layout_marginBottom="20dp"
+            android:text="@string/permission_delete" android:textColor="@color/color_text_dark" android:textSize="15sp" />
+        <CheckBox android:id="@+id/permission_delete"
+            android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:layout_alignParentEnd="true" android:layout_centerVertical="true"
+            android:layout_marginEnd="20dp" android:clickable="false" android:focusable="false" />
+        <View android:layout_width="match_parent" android:layout_height="1px"
+            android:layout_alignParentBottom="true" android:background="@color/color_dividing_line" />
+    </RelativeLayout>
+    <RelativeLayout android:id="@+id/permission_rename_row"
+        android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:minHeight="70dp" android:background="?attr/selectableItemBackground"
+        android:clickable="true" android:focusable="true">
+        <TextView
+            android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:layout_centerVertical="true" android:layout_alignParentStart="true"
+            android:layout_marginStart="20dp"
+            android:layout_toStartOf="@id/permission_rename"
+            android:layout_marginEnd="20dp" android:layout_marginTop="20dp" android:layout_marginBottom="20dp"
+            android:text="@string/permission_rename" android:textColor="@color/color_text_dark" android:textSize="15sp" />
+        <CheckBox android:id="@+id/permission_rename"
+            android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:layout_alignParentEnd="true" android:layout_centerVertical="true"
+            android:layout_marginEnd="20dp" android:clickable="false" android:focusable="false" />
+        <View android:layout_width="match_parent" android:layout_height="1px"
+            android:layout_alignParentBottom="true" android:background="@color/color_dividing_line" />
+    </RelativeLayout>
+    <RelativeLayout android:id="@+id/permission_create_directory_row"
+        android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:minHeight="70dp" android:background="?attr/selectableItemBackground"
+        android:clickable="true" android:focusable="true">
+        <TextView
+            android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:layout_centerVertical="true" android:layout_alignParentStart="true"
+            android:layout_marginStart="20dp"
+            android:layout_toStartOf="@id/permission_create_directory"
+            android:layout_marginEnd="20dp" android:layout_marginTop="20dp" android:layout_marginBottom="20dp"
+            android:text="@string/permission_create_directory" android:textColor="@color/color_text_dark" android:textSize="15sp" />
+        <CheckBox android:id="@+id/permission_create_directory"
+            android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:layout_alignParentEnd="true" android:layout_centerVertical="true"
+            android:layout_marginEnd="20dp" android:clickable="false" android:focusable="false" />
+        <View android:layout_width="match_parent" android:layout_height="1px"
+            android:layout_alignParentBottom="true" android:background="@color/color_dividing_line" />
+    </RelativeLayout>
+    </LinearLayout>
+</LinearLayout>

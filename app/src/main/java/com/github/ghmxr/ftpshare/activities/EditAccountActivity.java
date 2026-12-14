@@ -7,6 +7,7 @@ import android.view.MenuItem;
 import android.widget.Toast;
 
 import androidx.annotation.Nullable;
+import androidx.appcompat.app.AlertDialog;
 
 import com.github.ghmxr.ftpshare.R;
 import com.github.ghmxr.ftpshare.data.AccountItem;
@@ -17,7 +18,6 @@ import com.google.android.material.snackbar.Snackbar;
 public class EditAccountActivity extends AccountActivity {
 
     public static final String EXTRA_SERIALIZED_ACCOUNT_ITEM = "account_item";
-    private long first_clicked_delete = 0;
 
     @Override
     public void onCreate(@Nullable Bundle savedInstanceState) {
@@ -48,47 +48,39 @@ public class EditAccountActivity extends AccountActivity {
 
     @Override
     public boolean onOptionsItemSelected(MenuItem item) {
-        switch (item.getItemId()) {
-            default:
-                break;
-            case R.id.action_account_save: {
-                if (save2DB(this.item.id) >= 0) {
-                    setResult(RESULT_OK);
-                    finish();
-                    return true;
-                }
-
+        int viewId = item.getItemId();
+        if (viewId == R.id.action_account_save) {
+            saveConfiguration();
+            return true;
+        } else if (viewId == R.id.action_account_delete) {
+            if (FtpService.isFTPServiceRunning()) {
+                Snackbar.make(findViewById(android.R.id.content), getResources().getString(R.string.attention_ftp_is_running), Snackbar.LENGTH_SHORT).show();
+                return true;
             }
-            break;
-            case R.id.action_account_delete: {
-                long time = System.currentTimeMillis();
-                if (FtpService.isFTPServiceRunning()) {
-                    Snackbar.make(findViewById(android.R.id.content), getResources().getString(R.string.attention_ftp_is_running), Snackbar.LENGTH_SHORT).show();
-                    return true;
-                }
-                if (time - first_clicked_delete > 1000) {
-                    Snackbar.make(findViewById(android.R.id.content), getResources().getString(R.string.attention_delete_confirm), Snackbar.LENGTH_SHORT).show();
-                    first_clicked_delete = time;
-                    return true;
-                }
-                if (deleteRow(this.item.id) <= 0) {
-                    Toast.makeText(this, "Can not find the row", Toast.LENGTH_SHORT).show();
-                }
-                setResult(RESULT_OK);
-                finish();
-            }
-            break;
+            new AlertDialog.Builder(this)
+                    .setTitle(R.string.account_delete_title)
+                    .setMessage(getString(R.string.account_delete_confirm, this.item.account))
+                    .setNegativeButton(R.string.dialog_button_cancel, null)
+                    .setPositiveButton(R.string.dialog_button_confirm, (dialog, which) -> {
+                        if (FtpService.isFTPServiceRunning()) {
+                            Snackbar.make(findViewById(android.R.id.content), R.string.attention_ftp_is_running, Snackbar.LENGTH_SHORT).show();
+                            return;
+                        }
+                        if (deleteRow(this.item.id) <= 0) {
+                            Toast.makeText(this, R.string.account_delete_failed, Toast.LENGTH_SHORT).show();
+                            return;
+                        }
+                        setResult(RESULT_OK);
+                        finish();
+                    }).show();
+            return true;
         }
         return super.onOptionsItemSelected(item);
     }
 
     @Override
-    public boolean onKeyDown(int keyCode, KeyEvent event) {
-        if (keyCode == KeyEvent.KEYCODE_BACK) {
-            checkChangesAndExit();
-            return true;
-        }
-        return super.onKeyDown(keyCode, event);
+    public void handleBackNavigation() {
+        checkChangesAndExit();
     }
 
     private long deleteRow(long id) {

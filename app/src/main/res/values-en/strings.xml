@@ -3,7 +3,7 @@
     <string name="title_settings">Settings</string>
     <string name="activity_title_add">Add</string>
     <string name="activity_title_edit">Edit</string>
-    <string name="title_device">Devices</string>
+    <string name="title_device">FTP clients</string>
 
     <string name="item_main">Start FTP Service</string>
     <string name="item_port">Port</string>
@@ -12,9 +12,11 @@
     <string name="item_charset">Charset</string>
     <string name="item_anonymous_num">maximum anonymous conn</string>
     <string name="item_login_num">maximum conn</string>
-    <string name="item_charset_att">you can try to change it in case of garbled code or file transfer error. It is generally recommended to keep the default option</string>
+    <string name="item_charset_att">Try changing the encoding if filenames appear garbled or file transfers fail. Keeping the default is generally recommended (GBK is recommended for Windows).</string>
     <string name="item_charset_utf">UTF-8(default)</string>
     <string name="item_charset_gbk">GBK(Simplified Chinese)</string>
+    <string name="item_show_hidden_files">Show hidden files</string>
+    <string name="item_show_hidden_files_att">Show hidden files and folders in FTP listings</string>
     <string name="item_wakelock">Keep awake</string>
     <string name="item_wakelock_att">keep CPU awake while FTP service is running, may spend more battery</string>
     <string name="item_writable">writable</string>
@@ -53,7 +55,7 @@
     <string name="attention_delete_confirm">Click again to confirm delete</string>
     <string name="attention_changes_confirm">Click again to confirm exit for there are some changes left</string>
     <string name="attention_no_user_account">Please add an account or change to anonymous mode to run FTP service</string>
-    <string name="attention_add_a_client">Please add a client device to use</string>
+    <string name="attention_add_a_client">Please add an FTP client to use</string>
     <string name="attention_client_content_blank">No content</string>
     <string name="notification_title">FTP service is running</string>
     <string name="permission_write_external">Please grant writing permission</string>
@@ -74,7 +76,7 @@
     <string name="client_host_name_blank">blank host name</string>
     <string name="client_port_invalid">invalid port</string>
     <string name="client_delete_confirm_head">delete</string>
-    <string name="client_delete_confirm_content">confirm to delete the device %s</string>
+    <string name="client_delete_confirm_content">Delete FTP client %s?</string>
     <string name="client_login_false">Failed to login the device</string>
     <string name="client_passive">passive mode</string>
     <string name="client_passive_att">check to activate passive mode</string>
@@ -113,7 +115,7 @@
     <string name="dialog_delete_message">confirm to delete the files or folders selected\n\n%s</string>
     <string name="dialog_delete_message2">Exceptions while deleting the ftp files:\n\n%s</string>
     <string name="dialog_new_folder_hint">folder name</string>
-    <string name="dialog_new_folder_error">error occurred making new dir %s \n\n%s</string>
+    <string name="dialog_new_folder_error">error occurred making new dir %1$s \n\n%2$s</string>
 
     <string name="action_account_save">Save</string>
     <string name="action_account_delete">Delete</string>
@@ -128,6 +130,7 @@
     <string name="dialog_button_default">restore</string>
 
     <string name="notification_channel_foreground_service">Foreground service</string>
+    <string name="notification_channel_ftp_service">FTP service</string>
     <string name="notification_channel_attention">Attention</string>
 
     <string name="notification_ftp_start_error_title">FTP service can not be started</string>
@@ -175,6 +178,26 @@
         Apache FtpServer Open source license:\n
         http://www.apache.org/licenses \n\n
 
-        Donate:
     </string>
+    <string name="storage_access_title">Allow shared file access</string>
+    <string name="storage_access_message">FTP sharing and downloads need access to the folders you select. Allow all files access on the next screen. Other apps’ private folders remain protected.</string>
+    <string name="service_start_blocked">Android blocked the background start. Open the app and try again.</string>
+    <string name="permission_mode_simple">Permission mode: Simple</string>
+    <string name="permission_mode_advanced">Permission mode: Advanced</string>
+    <string name="permission_simple_hint">Downloads are always allowed. Allow writing controls uploads, deletion, renaming, and directory creation.</string>
+    <string name="permission_switch_simple_confirm">Simple mode always allows downloads and uses its Allow writing setting. Your advanced settings are retained and restored when you switch back.</string>
+    <string name="permission_download">Download files</string>
+    <string name="permission_upload">Upload files</string>
+    <string name="permission_delete">Delete files and directories</string>
+    <string name="permission_rename">Rename files and directories</string>
+    <string name="permission_create_directory">Create directories</string>
+    <string name="account_add_regular">Add user</string>
+    <string name="account_add_anonymous">Add anonymous user</string>
+    <string name="account_anonymous_label">Anonymous user (no password)</string>
+    <string name="account_permission_custom">Custom permissions</string>
+    <string name="account_configuration_saved">Configuration saved</string>
+    <string name="account_save_failed">Could not save: account no longer exists</string>
+    <string name="account_delete_title">Delete user</string>
+    <string name="account_delete_confirm">Delete user “%1$s”?</string>
+    <string name="account_delete_failed">Could not delete the user. Please try again.</string>
 </resources>

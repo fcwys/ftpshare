@@ -98,6 +98,7 @@
 
             <RelativeLayout
                 android:id="@+id/anonymous_writable"
+                android:visibility="gone"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:background="?attr/selectableItemBackground"
@@ -143,6 +144,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="1px"
                 android:background="@color/color_dividing_line" />
+            <include layout="@layout/editor_permissions" />
         </LinearLayout>
     </ScrollView>
 </RelativeLayout>

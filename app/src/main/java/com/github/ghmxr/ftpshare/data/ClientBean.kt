@@ -7,7 +7,7 @@ import com.github.ghmxr.ftpshare.R
 import com.github.ghmxr.ftpshare.fragments.ClientFragment
 import com.github.ghmxr.ftpshare.utils.StorageUtil
 import org.apache.commons.net.ftp.FTPClient
-import org.apache.commons.net.ftp.FTPReply
+import com.github.ghmxr.ftpshare.ftpclient.FtpConnection
 import org.json.JSONObject
 
 data class ClientBean constructor(var _id: Int, var nickName: String, var userName: String, var password: String, var host: String, var port: Int) {
@@ -19,6 +19,7 @@ data class ClientBean constructor(var _id: Int, var nickName: String, var userNa
     val client: FTPClient = FTPClient()
 
     @Transient
+    @Volatile
     var status: Status = Status.DISCONNECTED
 
     @Transient
@@ -52,11 +53,11 @@ data class ClientBean constructor(var _id: Int, var nickName: String, var userNa
     var connectTimeout = 10 //second
 
     constructor() : this(-1, MyApplication.getGlobalBaseContext().resources.getString(R.string.client_initial_nickname), "", "",
-            MyApplication.getGlobalBaseContext().resources.getString(R.string.client_initial_host), 5656)
+            MyApplication.getGlobalBaseContext().resources.getString(R.string.client_initial_host), Constants.FTPConsts.CLIENT_PORT_DEFAULT)
 
     constructor(jsonObject: JSONObject) : this(jsonObject.optInt("_id"), jsonObject.optString("nickName"),
             jsonObject.optString("userName"), jsonObject.optString("password"), jsonObject.optString("host"),
-            jsonObject.optInt("port")) {
+            jsonObject.optInt("port", Constants.FTPConsts.CLIENT_PORT_DEFAULT)) {
         downloadPath = jsonObject.optString("downloadPath")
         downloadConfirm = jsonObject.optBoolean("downloadConfirm")
         encode = jsonObject.optString("encode")
@@ -77,29 +78,11 @@ data class ClientBean constructor(var _id: Int, var nickName: String, var userNa
         Thread {
             synchronized(client) {
                 try {
-                    client.controlEncoding = encode // 中文支持
-                    client.connectTimeout = connectTimeout * 1000
-                    if (passiveMode) client.enterLocalPassiveMode()
-                    else client.enterLocalActiveMode()
-                    client.connect(host, port)
-                    if (FTPReply.isPositiveCompletion(client.replyCode)) {
-                        val login = client.login(if (userName.isEmpty()) Constants.FTPConsts.NAME_ANONYMOUS else userName, password)
-                        //if(!login)login = client.login(if (userName.isEmpty()) "IUSR" else userName, password)
-                        //if(!login)login = client.login(if (userName.isEmpty()) "FTP" else userName, password)
-                        //if(!login)login = client.login(if (userName.isEmpty()) "USER" else userName, password)
-                        status = if (login) Status.CONNECTED else Status.DISCONNECTED
-                        if (login) {
-                            /*if(FTPReply.isPositiveCompletion(client.sendCommand("OPTS UTF8", "ON"))){
-                                client.controlEncoding = "UTF-8" // 中文支持
-                            }else{
-                                client.controlEncoding="GBK"
-                            }*/
-                        }
-                        /*MyApplication.handler.post {
-                            callback?.invoke(login, null)
-                        }*/
-                        invokeConnectCallbacksAndClear(login, null)
-                    }
+                    val login = FtpConnection.connect(client, host, port,
+                        if (userName.isEmpty()) Constants.FTPConsts.NAME_ANONYMOUS else userName,
+                        password, encode, passiveMode, connectTimeout)
+                    status = if (login) Status.CONNECTED else Status.DISCONNECTED
+                    invokeConnectCallbacksAndClear(login, null)
                 } catch (e: Exception) {
                     status = Status.DISCONNECTED
                     /*MyApplication.handler.post {
@@ -142,25 +125,22 @@ data class ClientBean constructor(var _id: Int, var nickName: String, var userNa
     }
 
     private fun invokeConnectCallbacksAndClear(b: Boolean, e: Exception?) {
+        val pending = synchronized(connectCallbacks) {
+            connectCallbacks.toList().also { connectCallbacks.clear() }
+        }
         MyApplication.handler.post {
-            synchronized(connectCallbacks) {
-                for (c in connectCallbacks) {
-                    c.invoke(b, e)
-                }
-                MyApplication.getGlobalBaseContext().sendBroadcast(Intent(ClientFragment.ACTION_REFRESH_LIST))
-                connectCallbacks.clear()
-            }
+            for (callback in pending) callback.invoke(b, e)
+            val context = MyApplication.getGlobalBaseContext()
+            context.sendBroadcast(Intent(ClientFragment.ACTION_REFRESH_LIST).setPackage(context.packageName))
         }
     }
 
     private fun invokeDisconnectCallbacksAndClear(e: Exception?) {
+        val pending = synchronized(disconnectCallbacks) {
+            disconnectCallbacks.toList().also { disconnectCallbacks.clear() }
+        }
         MyApplication.handler.post {
-            synchronized(connectCallbacks) {
-                for (c in disconnectCallbacks) {
-                    c.invoke(e)
-                }
-                disconnectCallbacks.clear()
-            }
+            for (callback in pending) callback.invoke(e)
         }
     }
 

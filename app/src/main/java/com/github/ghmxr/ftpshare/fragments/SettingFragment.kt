@@ -50,7 +50,7 @@ class SettingFragment : androidx.fragment.app.Fragment() {
     fun onClick(v: View) {
         when (v.id) {
             R.id.setting_night_mode -> {
-                RadioSelectionDialog(context!!, resources.getString(R.string.setting_night_mode), arrayOf(resources.getString(R.string.setting_night_mode_auto), resources.getString(R.string.setting_night_mode_disabled),
+                RadioSelectionDialog(requireContext(), resources.getString(R.string.setting_night_mode), arrayOf(resources.getString(R.string.setting_night_mode_auto), resources.getString(R.string.setting_night_mode_disabled),
                         resources.getString(R.string.setting_night_mode_enabled), resources.getString(R.string.setting_night_mode_follow_system)), arrayOf(AppCompatDelegate.MODE_NIGHT_AUTO, AppCompatDelegate.MODE_NIGHT_NO, AppCompatDelegate.MODE_NIGHT_YES, AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM),
                         settings.getInt(Constants.PreferenceConsts.NIGHT_MODE, Constants.PreferenceConsts.NIGHT_MODE_DEFAULT),
                         object : ConfirmedCallback<Int> {
@@ -58,13 +58,13 @@ class SettingFragment : androidx.fragment.app.Fragment() {
                                 editor.putInt(Constants.PreferenceConsts.NIGHT_MODE, value)
                                 editor.apply()
                                 resultCode = Activity.RESULT_OK
-                                AppCompatDelegate.setDefaultNightMode(value)
+                                MyApplication.applyThemePreference()
                                 reopen()
                             }
                         }).show()
             }
             R.id.setting_language -> {
-                RadioSelectionDialog(context!!, resources.getString(R.string.setting_language), arrayOf(resources.getString(R.string.setting_language_follow_system),
+                RadioSelectionDialog(requireContext(), resources.getString(R.string.setting_language), arrayOf(resources.getString(R.string.setting_language_follow_system),
                         resources.getString(R.string.setting_language_chinese),
                         resources.getString(R.string.setting_language_english)), arrayOf(Constants.PreferenceConsts.LANGUAGE_FOLLOW_SYSTEM, Constants.PreferenceConsts.LANGUAGE_SIMPLIFIED_CHINESE,
                         Constants.PreferenceConsts.LANGUAGE_ENGLISH),
@@ -79,7 +79,7 @@ class SettingFragment : androidx.fragment.app.Fragment() {
                         }).show()
             }
             R.id.setting_disconnect -> {
-                val dialog = DisconnectSelectionDialog(context!!)
+                val dialog = DisconnectSelectionDialog(requireContext())
                 dialog.show()
                 dialog.setOnCancelListener { refreshSettingValues() }
             }

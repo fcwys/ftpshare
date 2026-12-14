@@ -76,7 +76,7 @@ open class FolderSelectorActivity : BaseActivity() {
 
         refreshPath(file!!)
         listView?.setOnItemClickListener(OnItemClickListener { parent, view, position, id ->
-            if (file != null) positionRecords.putInt(file!!.absolutePath.toLowerCase(), listView?.getFirstVisiblePosition()
+            if (file != null) positionRecords.putInt(file!!.absolutePath.lowercase(java.util.Locale.getDefault()), listView?.getFirstVisiblePosition()
                     ?: 0)
             if (position == 0) {
                 backtoParent()
@@ -107,7 +107,7 @@ open class FolderSelectorActivity : BaseActivity() {
         }
     }
 
-    override fun onOptionsItemSelected(item: MenuItem?): Boolean {
+    override fun onOptionsItemSelected(item: MenuItem): Boolean {
         when (item?.itemId) {
             R.id.action_cancel -> {
                 setResult(RESULT_CANCELED)
@@ -159,7 +159,7 @@ open class FolderSelectorActivity : BaseActivity() {
         return super.onOptionsItemSelected(item)
     }
 
-    override fun onBackPressed() {
+    override fun handleBackNavigation() {
         backtoParent()
     }
 
@@ -177,7 +177,7 @@ open class FolderSelectorActivity : BaseActivity() {
             synchronized(this@FolderSelectorActivity) {
                 val fileArrayList = ArrayList<File>()
                 try {
-                    val files = file.listFiles()
+                    val files = file.listFiles().orEmpty()
                     for (currentFile in files) {
                         if (currentFile.isDirectory) fileArrayList.add(currentFile)
                     }
@@ -192,7 +192,7 @@ open class FolderSelectorActivity : BaseActivity() {
                         (findViewById<View>(R.id.folder_path) as TextView).setText(this@FolderSelectorActivity.file?.getAbsolutePath())
                         findViewById<View>(R.id.folder_load).setVisibility(View.GONE)
                         if (this@FolderSelectorActivity.file != null) {
-                            listView!!.setSelection(positionRecords.getInt(this@FolderSelectorActivity.file?.getAbsolutePath()?.toLowerCase()))
+                            listView!!.setSelection(positionRecords.getInt(this@FolderSelectorActivity.file?.getAbsolutePath()?.lowercase(java.util.Locale.getDefault())))
                         }
                     })
                 }
