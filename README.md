@@ -1,15 +1,25 @@
 # FTP Share (Scroll down for English)
 一个基于Apache FtpServer组件开发的Android平台实现FTP文件共享的应用。
 
-+ 可使用匿名模式登录，并指定共享主路径和设置写入权限；
++ 支持 Android 6.0 及以上版本，提供 FTP 服务端和 FTP 客户端；服务端默认端口为 2121，客户端默认端口为 21；
 
-+ 可设定若干用户，并单独指定共享主路径和写入权限；
++ 支持匿名登录和用户登录，登录模式下可同时配置匿名用户与多个普通用户，并为每个用户单独指定共享主路径；
 
-+ 可以设定主路径至外置存储（由于Android版本和设备型号不同，实际使用可能会有差异）；
++ 支持简易和高级权限模式：简易模式统一设置是否允许写入，高级模式可分别设置下载文件、上传文件、删除文件、新建目录和改名权限；
 
-+ 可以选择在某些情况下自动断开FTP服务，例如WiFi连接断开时，热点断开时，指定时间后；
++ 可以设定主路径至外置存储（由于 Android 版本和设备型号不同，实际使用可能会有差异）；
 
-+ 暗色模式，中英文模式。
++ 支持查看 IPv4 和 IPv6 地址，IPv4 优先显示，过滤链路本地等不适合展示的地址；
+
++ 提供“显示隐藏文件”开关，默认不显示隐藏文件和文件夹；支持 UTF-8 和 GBK 编码，遇到乱码或传输报错时可尝试切换（Windows 建议 GBK）；
+
++ 内置 FTP 客户端，可添加和管理连接、浏览目录及传输文件；
+
++ 可以选择在 WiFi 断开、热点关闭或服务启动指定时间后自动停止 FTP 服务；支持保持唤醒，默认开启；
+
++ 通知栏显示 FTP 服务运行状态和地址，支持锁屏通知（需系统允许通知及锁屏显示）；
+
++ 支持深色模式及跟随系统切换，提供中文和英文界面。
 
 关于外部调用FTP服务:
 
@@ -28,15 +38,25 @@ The English contents are translated by machine:
 
 An application of FTP file sharing based on Android platform developed by Apache FTP server component.
 
-+ You can use anonymous mode to log in, specify the shared main path and set the write permission;
++ Supports Android 6.0 and later, with both an FTP server and an FTP client. The default server port is 2121; the default client port is 21;
 
-+ Several users can be set, and the shared main path and write permission can be specified separately;
++ Supports anonymous and user login. In user login mode, an anonymous account can coexist with multiple named accounts, each with its own shared root directory;
 
-+ You can set the main path to external storage (due to different Android versions and device models, the actual use may be different);
++ Offers simple and advanced permission modes. Simple mode controls write access; advanced mode separately controls downloads, uploads, deletion, directory creation and renaming;
 
-+ You can choose to disconnect FTP service automatically in some cases, such as when WiFi connection is disconnected, when hotspot is disconnected, after a specified time;
++ Shared root directories can be located on external storage (availability varies by Android version and device);
 
-+ Dark mode, Chinese and English support.
++ Displays IPv4 and IPv6 addresses, with IPv4 listed first and link-local or other unsuitable addresses filtered out;
+
++ Provides a hidden-file visibility switch, disabled by default. Supports UTF-8 and GBK encoding; try switching if filenames are garbled or transfers fail (GBK is recommended for Windows);
+
++ Includes an FTP client for managing connections, browsing directories and transferring files;
+
++ Can stop the FTP server automatically when Wi-Fi disconnects, the hotspot turns off or a specified time has elapsed since startup. Keep-awake mode is enabled by default;
+
++ Shows the FTP service status and address in notifications, including on the lock screen when allowed by system settings;
+
++ Supports dark mode, following the system theme, and Chinese and English interfaces.
 
 About external calls to the FTP service:
 
