@@ -57,6 +57,11 @@ signing.properties
 __pycache__/
 *.py[cod]
 
+# Local tools, documentation, and design assets
+/tools/
+/docs/
+/design/
+
 # Packaged release artifacts
 /dist/
 /signedAPKs/

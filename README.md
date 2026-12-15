@@ -1,4 +1,5 @@
 # FTP Share (Scroll down for English)
+
 一个基于Apache FtpServer组件开发的Android平台实现FTP文件共享的应用。
 
 + 支持 Android 6.0 及以上版本，提供 FTP 服务端和 FTP 客户端；服务端默认端口为 2121，客户端默认端口为 21；
@@ -70,7 +71,6 @@ context.stopService(intent);//Stop the FTP service
 ~~~
 
 *********************
-酷安市场：<a href="https://www.coolapk.com/apk/com.github.ghmxr.ftpshare">https://www.coolapk.com/apk/com.github.ghmxr.ftpshare</a>
 
 <div align="center">
     <img src="https://github.com/ghmxr/ftpshare/raw/master/preview/ftpshare_1.png" alt="avator" title="" width="200"/>
