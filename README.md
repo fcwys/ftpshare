@@ -36,8 +36,6 @@ HTTP 账户设置与 FTP 的模式一致：匿名模式仅启用该模式的匿�
 
 运行 `./build-local.ps1` 默认执行单元测试并生成 Release APK（不生成 Debug APK）；仅生成安装包可运行 `./build-local.ps1 -GradleArguments assembleRelease`。未签名安装包输出到 `app/build/outputs/apk/release/app-release-unsigned.apk`，安装前需使用自己的证书签名。
 
-根目录的 `sign-apk.ps1` 纳入版本管理；`.buildenv`、JDK、SDK、Gradle 缓存、所有 `*.keystore` 密钥、构建产物和 `UI参考` 素材保留在本地。
-
 自有证书签名（PowerShell）：将 `app.keystore` 放入项目根目录，运行 `.\sign-apk.ps1 -KeyAlias 你的别名`。脚本默认编译 Release APK，交互输入密码后执行对齐、签名和验证。密钥密码相同时可加 `-SameKeyPassword`。签名现有 APK 使用 `-ApkPath 路径`，自定义证书使用 `-KeystorePath 路径`，自定义输出使用 `-OutputPath 路径`。默认输出 `app/build/outputs/apk/release/app-release-signed.apk`，已存在时请指定新的输出文件名。签名过程的对齐文件和临时签名文件统一放在 `.buildenv` 中，并在结束时清理。证书和密码无需写入 Gradle 或源码。
 
 ## 关于外部调用FTP服务:
