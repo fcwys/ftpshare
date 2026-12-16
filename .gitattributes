@@ -1,4 +1,4 @@
-# Auto detect text files and perform LF normalization
-* text=auto
+# Keep text files as LF in both the repository and working tree.
+* text=auto eol=lf
 gradlew text eol=lf
 *.yml text eol=lf

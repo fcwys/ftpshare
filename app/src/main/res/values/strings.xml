@@ -29,6 +29,8 @@
     <string name="item_account_settings_anonymous_mode">当前为匿名模式</string>
     <string name="item_ftp_addresses">查看FTP地址</string>
     <string name="item_ftp_addresses_att">查看本机所有可用FTP地址</string>
+    <string name="item_http_addresses">查看HTTP地址</string>
+    <string name="item_http_addresses_att">查看本机所有可用HTTP或HTTPS地址</string>
     <string name="account_null_att">账户名不能为空</string>
     <string name="account_duplicate">账户名已存在</string>
     <string name="account_anonymous_name_set_att">请使用匿名模式来启用匿名登录(不能设置anonymous为账户名)</string>
@@ -177,12 +179,13 @@
 
     <string name="about_content">
         这是一个基于Apache FtpServer框架开发的Android平台实现FTP文件共享的应用。\n\n
+        HTTP服务支持通过浏览器浏览、上传和下载共享文件，预览图片与视频，并可启用HTTPS。HTTP和FTP使用独立账户设置。\n\n
         如果手机浏览器无法访问FTP协议链接，建议下载使用Chrome。\n\n
         开源地址:\n
         https://github.com/ghmxr/ftpshare \n\n
 
         Apache FtpServer开源许可证:\n
-        http://www.apache.org/licenses \n\n
+        http://www.apache.org/licenses
 
     </string>
     <string name="storage_access_title">允许访问共享文件</string>
@@ -206,4 +209,67 @@
     <string name="account_delete_title">删除用户</string>
     <string name="account_delete_confirm">确定删除用户“%1$s”吗？</string>
     <string name="account_delete_failed">删除失败，请重试</string>
+    <string name="setting_disconnect_http">自动断开HTTP服务</string>
+    <string name="setting_disconnect_http_time">HTTP服务启动后指定时间</string>
+    <string name="http_tile_label">HTTP共享</string>
+    <string name="http_tile_storage">请先在HTTP服务页授予文件访问权限</string>
+    <string name="http_tile_start_failed">HTTP服务启动失败，请在应用中查看</string>
+    <string name="item_http_wakelock_att">HTTP服务运行期间保持CPU唤醒，可能会增大耗电量</string>
+    <string name="http_service_enable">启用HTTP服务</string>
+    <string name="http_service_starting">HTTP服务正在启动…</string>
+    <string name="http_service_running">HTTP服务已启动</string>
+    <string name="http_service_stopped">HTTP服务未启动</string>
+    <string name="http_port">端口号</string>
+    <string name="http_allowed_networks">允许的网段</string>
+    <string name="http_all_networks">全部网段</string>
+    <string name="http_default_view">列表默认视图</string>
+    <string name="http_view_list">列表</string>
+    <string name="http_view_grid">图标</string>
+    <string name="http_thumbnails">启用媒体文件缩略图</string>
+    <string name="http_thumbnails_summary">文件列表展示媒体文件缩略图，可能影响性能</string>
+    <string name="http_https">使用HTTPS</string>
+    <string name="http_https_on">已开启，加密传输</string>
+    <string name="http_https_off">未开启</string>
+    <string name="http_https_certificate">HTTPS证书</string>
+    <string name="http_custom_certificate">自定义证书</string>
+    <string name="http_self_signed_certificate">自签名证书</string>
+    <string name="http_zip_download">启用打包下载</string>
+    <string name="http_zip_summary">支持文件夹及多选项目打包下载，可能影响性能</string>
+    <string name="http_https_warning">默认使用自签名证书，浏览器会提示证书不受信任，需要在高级选项中忽略警告后才能访问。也可以导入自定义证书和私钥。</string>
+    <string name="http_certificate_menu_self_signed">使用自签名证书</string>
+    <string name="http_certificate_menu_import">导入证书和私钥（PEM）</string>
+    <string name="http_importing_certificate">正在读取证书</string>
+    <string name="http_certificate_picker_hint">192.168.0.0/16, 10.0.0.0/8（留空允许全部）</string>
+    <string name="http_port_invalid">请输入 1–65535 的端口号</string>
+    <string name="http_network_invalid">无效的网段</string>
+    <string name="http_service_start_error">无法启动HTTP服务：%1$s</string>
+    <string name="http_account_stop_before_edit">请先停止HTTP服务再修改账户设置</string>
+    <string name="http_account_saving">正在保存账户</string>
+    <string name="http_account_user_unset">未设置</string>
+    <string name="http_account_password_kept">已设置（留空保留原密码）</string>
+    <string name="http_account_upload">允许上传</string>
+    <string name="http_account_read_download">默认允许读取和下载</string>
+    <string name="http_account_readonly">只读</string>
+    <string name="http_account_read_upload">读取、上传</string>
+    <string name="http_account_shared_folder_missing">请选择存在的共享目录</string>
+    <string name="http_account_credentials_required">请输入用户名和密码（用户名最多 80 字符）</string>
+    <string name="http_account_name_exists">用户名已存在</string>
+    <string name="http_account_save_failed">保存失败</string>
+    <string name="http_account_save_retry">保存失败，请重试</string>
+    <string name="http_account_save_changes">保存账户设置的更改？</string>
+    <string name="http_account_discard_changes">放弃更改</string>
+    <string name="http_address_https">HTTPS地址</string>
+    <string name="http_address_http">HTTP地址</string>
+    <string name="http_service_title">HTTP服务</string>
+    <string name="http_notification_title">HTTP文件服务</string>
+    <string name="http_notification_starting">正在启动，端口%1$d</string>
+    <string name="http_port_status">端口%1$d</string>
+    <string name="http_enable">启用</string>
+    <string name="http_certificate_picker_error">无法打开文件选择器</string>
+    <string name="http_certificate_read_error">无法读取文件</string>
+    <string name="http_certificate_too_large">证书文件不能超过256KB</string>
+    <string name="http_certificate_reimport">请重新导入证书</string>
+    <string name="http_certificate_pick_key">请选择与证书匹配的私钥文件</string>
+    <string name="http_certificate_import_success">证书导入成功</string>
+    <string name="http_certificate_import_error">导入失败，请检查证书、私钥格式及是否匹配。私钥必须未加密。</string>
 </resources>

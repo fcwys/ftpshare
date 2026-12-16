@@ -1,0 +1,153 @@
+package com.github.ghmxr.ftpshare.services;
+
+import android.app.*;
+import android.content.*;
+import android.os.*;
+import android.widget.Toast;
+import androidx.core.app.NotificationCompat;
+import androidx.core.app.ServiceCompat;
+import com.github.ghmxr.ftpshare.R;
+import com.github.ghmxr.ftpshare.activities.MainActivity;
+import com.github.ghmxr.ftpshare.http.*;
+import com.github.ghmxr.ftpshare.utils.NotificationAccess;
+import com.github.ghmxr.ftpshare.utils.NetworkEnvironmentUtil;
+
+public final class HttpService extends Service implements com.github.ghmxr.ftpshare.utils.NetworkStatusMonitor.NetworkStatusCallback {
+    public static volatile boolean running;
+    public static volatile boolean starting;
+    public static volatile String error;
+    private volatile boolean ignoreAutoStop;
+    public static void disableAutoDisconnectThisTime() { HttpService s = instance; if (s != null) { s.ignoreAutoStop = true; s.autoStopHandler.removeCallbacks(s.autoStopCheck); } }
+    private static HttpService instance;
+    private final Handler autoStopHandler = new Handler(Looper.getMainLooper());
+    private long timerStarted;
+    private final Runnable autoStopCheck = new Runnable() {
+        @Override public void run() {
+            if (!running || server == null || ignoreAutoStop) return;
+            android.content.SharedPreferences prefs = new HttpSettings(HttpService.this).prefs;
+            int mode = prefs.getInt("auto_stop", -1);
+            if ((mode == 2 && android.os.SystemClock.elapsedRealtime() - timerStarted >= 1000L * Math.max(1, prefs.getInt("auto_stop_value", 600)))
+                    || (mode == 3 && server.transferIdle.expired(prefs.getInt("auto_stop_transfer_idle_value", 600)))) {
+                stopSelf(); return;
+            }
+            if (MainActivity.mainActivity != null) MainActivity.mainActivity.refreshDisconnectView();
+            autoStopHandler.postDelayed(this, 1000);
+        }
+    };
+    @Override public void onCreate() {
+        super.onCreate(); instance = this;
+        com.github.ghmxr.ftpshare.utils.NetworkStatusMonitor.addNetworkStatusCallback(this);
+    }
+    public static void refreshAutoDisconnectSettings() {
+        HttpService service = instance;
+        if (service != null) { service.ignoreAutoStop = false; service.applyAutoStop(); }
+    }
+    public static boolean isAutoDisconnectIgnored() { return instance != null && instance.ignoreAutoStop; }
+    public static int getTimeCounts() {
+        HttpService service = instance;
+        if (service == null || service.server == null || service.ignoreAutoStop) return 0;
+        android.content.SharedPreferences prefs = new HttpSettings(service).prefs;
+        int mode = prefs.getInt("auto_stop", -1);
+        if (mode == 3) return service.server.transferIdle.remainingSeconds(prefs.getInt("auto_stop_transfer_idle_value", 600));
+        return (int) Math.max(0, prefs.getInt("auto_stop_value", 600) - (SystemClock.elapsedRealtime() - service.timerStarted) / 1000);
+    }
+    private void refreshDisconnectView() {
+        if (MainActivity.mainActivity != null) MainActivity.mainActivity.refreshDisconnectView();
+    }
+    public static void refreshWakeLockSettings() {
+        HttpService service = instance;
+        if (service != null) service.applyWakeLock();
+    }
+    private void applyWakeLock() {
+        boolean enabled = running && new HttpSettings(this).prefs.getBoolean("wake_lock", true);
+        if (enabled) {
+            if (wakeLock == null) {
+                wakeLock = ((PowerManager) getSystemService(POWER_SERVICE)).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "FTPShare:http");
+            }
+            if (!wakeLock.isHeld()) wakeLock.acquire();
+        } else if (wakeLock != null && wakeLock.isHeld()) {
+            wakeLock.release();
+        }
+    }
+    private void applyAutoStop() {
+        autoStopHandler.removeCallbacks(autoStopCheck);
+        timerStarted = android.os.SystemClock.elapsedRealtime();
+        if (server != null) server.transferIdle.reset();
+        if (running) autoStopHandler.post(autoStopCheck);
+        refreshDisconnectView();
+    }
+    @Override public void onNetworkStatusRefreshed() { }
+    @Override public void onNetworkConnected(com.github.ghmxr.ftpshare.utils.NetworkStatusMonitor.NetworkType type) { }
+    @Override public void onNetworkDisconnected(com.github.ghmxr.ftpshare.utils.NetworkStatusMonitor.NetworkType type) {
+        int mode = new HttpSettings(this).prefs.getInt("auto_stop", -1);
+        if (!ignoreAutoStop && running && ((mode == 0 && type == com.github.ghmxr.ftpshare.utils.NetworkStatusMonitor.NetworkType.WIFI)
+                || (mode == 1 && type == com.github.ghmxr.ftpshare.utils.NetworkStatusMonitor.NetworkType.AP))) stopSelf();
+    }
+    private volatile HttpFileServer server;
+    private volatile boolean destroyed;
+    private PowerManager.WakeLock wakeLock;
+    @Override public int onStartCommand(Intent intent, int flags, int id) {
+        if (intent != null && "stop".equals(intent.getAction())) { stopSelf(); return START_NOT_STICKY; }
+        if (server != null || starting) return START_NOT_STICKY;
+        try {
+            Intent open = new Intent(this, MainActivity.class).putExtra(MainActivity.STATE_CURRENT_TAB, 3);
+            PendingIntent content = PendingIntent.getActivity(this, 30, open, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+            PendingIntent stop = PendingIntent.getService(this, 31, new Intent(this, HttpService.class).setAction("stop"), PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+            HttpSettings settings = new HttpSettings(this);
+            String address = getString(R.string.http_notification_starting, settings.port());
+            Notification notification = new NotificationCompat.Builder(this, NotificationAccess.serviceChannel(this))
+                    .setSmallIcon(R.drawable.ic_server).setContentTitle(getString(R.string.http_notification_title)).setContentText(address)
+                    .setShowWhen(false)
+                    .setContentIntent(content).setOngoing(true).setOnlyAlertOnce(true)
+                    .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
+                    .addAction(R.drawable.ic_stop, getString(R.string.word_stop), stop).build();
+            ServiceCompat.startForeground(this, 30, notification, Build.VERSION.SDK_INT >= 34 ? android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE : 0);
+            starting = true; error = null;
+            new Thread(() -> {
+                HttpFileServer opened = null;
+                try {
+                    long begin = SystemClock.elapsedRealtime();
+                    opened = new HttpFileServer(settings.port(), settings, settings.tlsContext());
+                    android.util.Log.i("HttpService", "Listener ready in " + (SystemClock.elapsedRealtime() - begin) + " ms");
+                    java.util.ArrayList<String> ips = NetworkEnvironmentUtil.getLocalIpv4Addresses();
+                    String readyAddress = ips.isEmpty() ? getString(R.string.http_port_status, settings.port()) : settings.scheme() + "://" + ips.get(0) + ":" + settings.port();
+                    final HttpFileServer ready = opened;
+                    autoStopHandler.post(() -> {
+                        if (destroyed) { ready.close(); return; }
+                        server = ready; starting = false; running = true; ignoreAutoStop = false;
+                        applyWakeLock(); applyAutoStop();
+                        ((NotificationManager)getSystemService(NOTIFICATION_SERVICE)).notify(30,
+                                new NotificationCompat.Builder(this, NotificationAccess.serviceChannel(this))
+                                        .setSmallIcon(R.drawable.ic_server).setContentTitle(getString(R.string.http_service_running)).setContentText(readyAddress)
+                                        .setShowWhen(false)
+                                        .setContentIntent(content).setOngoing(true).setOnlyAlertOnce(true).addAction(R.drawable.ic_stop,getString(R.string.word_stop),stop).build());
+                        if (Build.VERSION.SDK_INT >= 24) HttpTileService.refresh(this);
+                    });
+                } catch (Exception e) {
+                    if (opened != null) opened.close();
+                    autoStopHandler.post(() -> { if (!destroyed) { starting = false; error = getString(R.string.http_service_start_error, e.getMessage()); Toast.makeText(this,error,Toast.LENGTH_LONG).show(); stopSelf(); } });
+                }
+            }, "http-start").start();
+        } catch (Exception e) {
+            starting = false;
+            error = getString(R.string.http_service_start_error, e.getMessage());
+            Toast.makeText(this, error, Toast.LENGTH_LONG).show();
+            stopSelf();
+        }
+        return START_NOT_STICKY;
+    }
+    @Override public void onDestroy() {
+        destroyed = true; starting = false; running = false;
+        refreshDisconnectView();
+        if (Build.VERSION.SDK_INT >= 24) HttpTileService.refresh(this);
+        if (instance == this) instance = null;
+        autoStopHandler.removeCallbacks(autoStopCheck);
+        com.github.ghmxr.ftpshare.utils.NetworkStatusMonitor.removeNetworkStatusCallback(this);
+        HttpFileServer closing = server; server = null;
+        if (closing != null) new Thread(closing::close, "http-stop").start();
+        if (wakeLock != null && wakeLock.isHeld()) wakeLock.release();
+        stopForeground(true);
+        super.onDestroy();
+    }
+    @Override public IBinder onBind(Intent intent) { return null; }
+}

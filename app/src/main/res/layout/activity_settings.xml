@@ -9,15 +9,15 @@
         android:layout_height="wrap_content"
         android:orientation="vertical">
 
-        <RelativeLayout
+        <RelativeLayout style="@style/SettingsRow"
             android:id="@+id/setting_auto_start"
             android:layout_width="match_parent"
-            android:layout_height="65dp"
+            android:layout_height="wrap_content"
             android:background="?attr/selectableItemBackground"
             android:clickable="true"
             android:focusable="true">
 
-            <LinearLayout
+            <LinearLayout style="@style/SettingsRowContent"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_centerVertical="true"
@@ -55,15 +55,15 @@
                 android:background="@color/color_dividing_line" />
         </RelativeLayout>
 
-        <RelativeLayout
+        <RelativeLayout style="@style/SettingsRow"
             android:id="@+id/setting_disconnect"
             android:layout_width="match_parent"
-            android:layout_height="65dp"
+            android:layout_height="wrap_content"
             android:background="?attr/selectableItemBackground"
             android:clickable="true"
             android:focusable="true">
 
-            <LinearLayout
+            <LinearLayout style="@style/SettingsRowContent"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_centerVertical="true"
@@ -100,15 +100,60 @@
                 android:background="@color/color_dividing_line" />
         </RelativeLayout>
 
-        <RelativeLayout
-            android:id="@+id/setting_night_mode"
+        <RelativeLayout style="@style/SettingsRow"
+            android:id="@+id/setting_disconnect_http"
             android:layout_width="match_parent"
-            android:layout_height="65dp"
+            android:layout_height="wrap_content"
             android:background="?attr/selectableItemBackground"
             android:clickable="true"
             android:focusable="true">
 
-            <LinearLayout
+            <LinearLayout style="@style/SettingsRowContent"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_centerVertical="true"
+                android:layout_marginLeft="15dp"
+                android:orientation="vertical">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/setting_disconnect_http"
+                    android:textColor="@color/color_text_dark"
+                    android:textSize="16sp" />
+
+                <TextView
+                    android:id="@+id/setting_disconnect_http_value"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:textSize="12sp"
+                    tools:text="@string/setting_disconnect_wifi_disconnected" />
+            </LinearLayout>
+
+            <ImageView
+                android:layout_width="15dp"
+                android:layout_height="15dp"
+                android:layout_alignParentRight="true"
+                android:layout_centerVertical="true"
+                android:layout_marginRight="15dp"
+                android:src="@drawable/arrow_right" />
+
+            <View
+                android:layout_width="match_parent"
+                android:layout_height="1px"
+                android:layout_alignParentBottom="true"
+                android:background="@color/color_dividing_line" />
+        </RelativeLayout>
+
+        <RelativeLayout style="@style/SettingsRow"
+            android:id="@+id/setting_night_mode"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:background="?attr/selectableItemBackground"
+            android:clickable="true"
+            android:focusable="true">
+
+            <LinearLayout style="@style/SettingsRowContent"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_centerVertical="true"
@@ -145,15 +190,15 @@
                 android:background="@color/color_dividing_line" />
         </RelativeLayout>
 
-        <RelativeLayout
+        <RelativeLayout style="@style/SettingsRow"
             android:id="@+id/setting_language"
             android:layout_width="match_parent"
-            android:layout_height="65dp"
+            android:layout_height="wrap_content"
             android:background="?attr/selectableItemBackground"
             android:clickable="true"
             android:focusable="true">
 
-            <LinearLayout
+            <LinearLayout style="@style/SettingsRowContent"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_centerVertical="true"

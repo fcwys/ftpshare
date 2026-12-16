@@ -13,10 +13,13 @@
         android:orderInCategory="1"
         android:title="@string/title_device" />
 
+    <item android:id="@+id/navigation_http" android:icon="@drawable/ic_http"
+        android:orderInCategory="2" android:title="@string/http_service_title" />
+
     <item
         android:id="@+id/navigation_settings"
         android:icon="@drawable/ic_wheel_24dp"
-        android:orderInCategory="2"
+        android:orderInCategory="3"
         android:title="@string/title_settings" />
 
 </menu>

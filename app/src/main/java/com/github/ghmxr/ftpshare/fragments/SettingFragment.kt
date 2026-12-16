@@ -43,6 +43,11 @@ class SettingFragment : androidx.fragment.app.Fragment() {
         view.findViewById<View>(R.id.setting_disconnect).setOnClickListener(this::onClick)
         view.findViewById<View>(R.id.setting_night_mode).setOnClickListener(this::onClick)
         view.findViewById<View>(R.id.setting_language).setOnClickListener(this::onClick)
+        view.findViewById<View>(R.id.setting_disconnect_http).setOnClickListener {
+            val dialog = DisconnectSelectionDialog(requireContext(), true)
+            dialog.setOnCancelListener { refreshSettingValues() }
+            dialog.show()
+        }
         refreshSettingValues()
     }
 
@@ -122,6 +127,16 @@ class SettingFragment : androidx.fragment.app.Fragment() {
             }
         }
         tv_disconnect?.text = value_disconnect
+        val http = com.github.ghmxr.ftpshare.http.HttpSettings(requireContext()).prefs
+        val httpMode = http.getInt(Constants.PreferenceConsts.AUTO_STOP, Constants.PreferenceConsts.AUTO_STOP_DEFAULT)
+        val httpLabel = when (httpMode) {
+            Constants.PreferenceConsts.AUTO_STOP_WIFI_DISCONNECTED -> R.string.setting_disconnect_wifi_disconnected
+            Constants.PreferenceConsts.AUTO_STOP_AP_DISCONNECTED -> R.string.setting_disconnect_ap_disconnected
+            Constants.PreferenceConsts.AUTO_STOP_TIME_COUNT -> R.string.setting_disconnect_http_time
+            Constants.PreferenceConsts.AUTO_STOP_TRANSFER_IDLE -> R.string.setting_disconnect_idle
+            else -> R.string.word_none
+        }
+        view?.findViewById<TextView>(R.id.setting_disconnect_http_value)?.text = getString(httpLabel)
         var night_mode: String? = ""
         when (settings.getInt(Constants.PreferenceConsts.NIGHT_MODE, Constants.PreferenceConsts.NIGHT_MODE_DEFAULT)) {
             AppCompatDelegate.MODE_NIGHT_AUTO -> {

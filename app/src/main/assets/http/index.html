@@ -1,0 +1,326 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+ <title data-i18n="文件共享 - FTP Share">文件共享 - FTP Share</title>
+<link rel="icon" href="/favicon.ico" type="image/x-icon">
+<link rel="stylesheet" href="/style.css">
+<script src="/app.js" defer></script>
+</head>
+<body>
+<div id="disconnect-banner" hidden><p><span id="disconnect-icon" aria-hidden="true"></span><span data-i18n="与手机的连接已断开，请检查文件共享是否已经启动">与手机的连接已断开，请检查文件共享是否已经启动</span></p></div>
+<aside id="sidebar" aria-label="侧栏" data-i18n-aria-label="侧栏">
+  <div class="sidebar-toolbar">
+    <button id="collapse-sidebar" type="button" aria-label="收起侧栏" data-i18n-aria-label="收起侧栏"></button>
+    <button id="sidebar-menu-button" type="button" aria-label="更多" data-i18n-aria-label="更多" aria-haspopup="menu" aria-expanded="false"></button>
+  </div>
+   <div class="brand" data-i18n="文件共享">文件共享</div>
+  <div class="search">
+    <span class="search-icon" id="search-icon" aria-hidden="true"></span>
+    <input id="search" type="search" placeholder="搜索" data-i18n-placeholder="搜索" aria-label="搜索文件" data-i18n-aria-label="搜索文件" autocomplete="off" spellcheck="false">
+    <button id="search-clear" type="button" aria-label="清除搜索" data-i18n-aria-label="清除搜索" hidden>×</button>
+  </div>
+  <div class="sidebar-items">
+    <p class="section-label" data-i18n="位置">位置</p>
+    <button id="home" class="location" type="button"><span class="location-icon" id="home-icon"></span><span id="home-label" data-i18n="共享内容">共享内容</span></button>
+    <div id="favorites" aria-label="收藏目录" data-i18n-aria-label="收藏目录"></div>
+  </div>
+  <div class="account" hidden></div>
+</aside>
+<main>
+  <header>
+    <div class="heading">
+      <button id="expand-sidebar" type="button" aria-label="展开侧栏" data-i18n-aria-label="展开侧栏" hidden></button>
+      <button id="back" type="button" aria-label="返回上一级" data-i18n-aria-label="返回上一级"></button>
+      <div class="heading-title"><h1 id="title" data-i18n="共享内容">共享内容</h1><span id="count" hidden></span></div>
+    </div>
+    <div class="tools">
+      <button id="select-all" type="button" data-i18n="全选">全选</button>
+      <button id="select-cancel" type="button" hidden data-i18n="取消">取消</button>
+      <button id="select-mode" type="button" class="mobile-select" data-i18n="选择">选择</button>
+      <div class="size-control" aria-label="图标大小" data-i18n-aria-label="图标大小">
+        <button id="size-smaller" type="button" aria-label="缩小" data-i18n-aria-label="缩小"></button>
+        <input id="icon-size" type="range" min="0" max="3" step="1" value="0" aria-label="图标大小" data-i18n-aria-label="图标大小">
+        <button id="size-larger" type="button" aria-label="放大" data-i18n-aria-label="放大"></button>
+      </div>
+      <button id="view-button" type="button" aria-label="视图" data-i18n-aria-label="视图" aria-haspopup="menu" aria-expanded="false"></button>
+      <button id="sort-button" type="button" aria-label="排序" data-i18n-aria-label="排序" aria-haspopup="menu" aria-expanded="false" data-i18n="排序">排序</button>
+      <button id="create-button" type="button" aria-label="新建文件夹" data-i18n-aria-label="新建文件夹"></button>
+      <button id="download-selected" type="button" aria-label="下载所选项目" data-i18n-aria-label="下载所选项目" disabled></button>
+      <button id="delete-selected" type="button" aria-label="删除所选项目" data-i18n-aria-label="删除所选项目" disabled></button>
+      <button id="toolbar-menu-button" type="button" aria-label="更多操作" data-i18n-aria-label="更多操作" aria-haspopup="menu" aria-expanded="false"></button>
+      <button id="upload-button" type="button" aria-haspopup="menu" aria-expanded="false" data-i18n="上传">上传</button>
+    </div>
+  </header>
+  <nav id="breadcrumbs" aria-label="路径" data-i18n-aria-label="路径"></nav>
+  <div id="table-head" role="row">
+    <div class="col"><button type="button" data-sort="name"><span data-i18n="名称">名称</span></button><span class="col-resize" data-col="name" role="separator" aria-orientation="vertical"></span></div>
+    <div class="col"><button type="button" data-sort="size"><span data-i18n="大小">大小</span></button><span class="col-resize" data-col="size" role="separator" aria-orientation="vertical"></span></div>
+    <div class="col"><button type="button" data-sort="type"><span data-i18n="种类">种类</span></button><span class="col-resize" data-col="type" role="separator" aria-orientation="vertical"></span></div>
+    <div class="col"><button type="button" data-sort="modified"><span data-i18n="修改日期">修改日期</span></button><span class="col-resize" data-col="modified" role="separator" aria-orientation="vertical"></span></div>
+    <div></div>
+  </div>
+  <div id="files" role="listbox" aria-label="文件列表" data-i18n-aria-label="文件列表" tabindex="0"><div id="selection-box" hidden></div></div>
+  <div id="empty" hidden><div class="empty-icon" aria-hidden="true">◌</div><h2 data-i18n="文件夹是空的">文件夹是空的</h2><p data-i18n="上传文件，让分享从这里开始">上传文件，让分享从这里开始</p></div>
+  <footer><span id="footer-count"></span></footer>
+
+<div id="media-preview" hidden tabindex="-1">
+    <div class="preview-toolbar">
+    <div class="preview-left">
+      <button id="preview-sidebar" type="button" aria-label="切换侧栏" data-i18n-aria-label="切换侧栏"></button>
+      <button id="preview-close" type="button" aria-label="返回" data-i18n-aria-label="返回"></button>
+      <button id="preview-immersive" type="button" aria-label="切换全屏" data-i18n-aria-label="切换全屏"></button>
+    </div>
+    <div class="preview-title-wrap"><h2 id="preview-title"></h2><p id="preview-subtitle"></p></div>
+    <div class="preview-right">
+      <div class="preview-zoom" id="preview-zoom">
+        <button id="preview-minus" type="button" aria-label="缩小" data-i18n-aria-label="缩小"></button>
+        <div class="preview-slider-wrap">
+          <span id="preview-percent">100%</span>
+          <input id="preview-scale" type="range" min="100" max="400" step="1" value="100" aria-label="缩放" data-i18n-aria-label="缩放">
+        </div>
+        <button id="preview-plus" type="button" aria-label="放大" data-i18n-aria-label="放大"></button>
+      </div>
+      <div class="preview-actions">
+        <button id="preview-filmstrip" type="button" aria-label="缩略图" data-i18n-aria-label="缩略图" aria-pressed="true"></button>
+        <button id="preview-download" type="button" aria-label="下载" data-i18n-aria-label="下载"></button>
+        <button id="preview-delete" type="button" aria-label="删除" data-i18n-aria-label="删除"></button>
+        <button id="preview-shortcuts" type="button" aria-label="快捷键" data-i18n-aria-label="快捷键"></button>
+      </div>
+    </div>
+  </div>
+<div id="preview-stage">
+    <div id="preview-media"></div>
+    <div id="preview-loading" class="preview-loading" hidden><span class="spinner"></span></div>
+    <div id="preview-error" class="preview-error" hidden><div class="preview-error-icon" aria-hidden="true">▧</div><p id="preview-error-text"></p></div>
+    <button id="preview-prev" type="button" aria-label="上一张" data-i18n-aria-label="上一张"></button>
+    <button id="preview-next" type="button" aria-label="下一张" data-i18n-aria-label="下一张"></button>
+  </div>
+  <div id="preview-strip" aria-label="缩略图列表" data-i18n-aria-label="缩略图列表"></div>
+  <div id="preview-help" class="popover check-menu preview-help" role="dialog" aria-label="预览快捷键" data-i18n-aria-label="预览快捷键" hidden>
+    <div class="shortcuts-head"><h2 data-i18n="快捷键">快捷键</h2><button id="preview-help-close" type="button" aria-label="关闭快捷键" data-i18n-aria-label="关闭快捷键">×</button></div>
+    <div class="preview-help-grid">
+      <span data-i18n="返回">返回</span><span class="shortcut-keys"><kbd>Esc</kbd></span>
+      <span data-i18n="下一张">下一张</span><span class="shortcut-keys"><kbd>→</kbd><span>/</span><kbd>D</kbd></span>
+      <span data-i18n="上一张">上一张</span><span class="shortcut-keys"><kbd>←</kbd><span>/</span><kbd>A</kbd></span>
+      <span data-i18n="播放/暂停">播放/暂停</span><span class="shortcut-keys"><kbd>Space</kbd></span>
+      <span data-i18n="快进 1 秒">快进 1 秒</span><span class="shortcut-keys"><kbd>Shift</kbd><kbd>→</kbd></span>
+      <span data-i18n="后退 1 秒">后退 1 秒</span><span class="shortcut-keys"><kbd>Shift</kbd><kbd>←</kbd></span>
+      <span data-i18n="展开/收起缩略图">展开/收起缩略图</span><span class="shortcut-keys"><kbd>C</kbd></span>
+      <span data-i18n="切换全屏">切换全屏</span><span class="shortcut-keys"><kbd>F</kbd></span>
+      <span data-i18n="下载">下载</span><span class="shortcut-keys"><kbd>Ctrl</kbd><kbd>D</kbd></span>
+      <span data-i18n="删除">删除</span><span class="shortcut-keys"><kbd>Delete</kbd></span>
+      <span data-i18n="放大">放大</span><span class="shortcut-keys"><kbd>+</kbd></span>
+      <span data-i18n="缩小">缩小</span><span class="shortcut-keys"><kbd>-</kbd></span>
+    </div>
+  </div>
+</div>
+</main>
+
+<div id="view-menu" class="popover check-menu" role="menu" hidden>
+  <button id="view-grid" type="button" data-view="grid" data-icon="grid" role="menuitemradio"><span class="menu-check"></span><span class="menu-icon"></span><span class="menu-label" data-i18n="网格">网格</span></button>
+  <button id="view-list" type="button" data-view="list" data-icon="list" role="menuitemradio"><span class="menu-check"></span><span class="menu-icon"></span><span class="menu-label" data-i18n="列表">列表</span></button>
+</div>
+
+<div id="sort-menu" class="popover check-menu" role="menu" hidden>
+  <button id="sort-name" type="button" data-sort="name" role="menuitemradio"><span class="menu-check"></span><span class="menu-icon"></span><span class="menu-label" data-i18n="名称">名称</span></button>
+  <button id="sort-size" type="button" data-sort="size" role="menuitemradio"><span class="menu-check"></span><span class="menu-icon"></span><span class="menu-label" data-i18n="大小">大小</span></button>
+  <button id="sort-type" type="button" data-sort="type" role="menuitemradio"><span class="menu-check"></span><span class="menu-icon"></span><span class="menu-label" data-i18n="种类">种类</span></button>
+  <button id="sort-modified" type="button" data-sort="modified" role="menuitemradio"><span class="menu-check"></span><span class="menu-icon"></span><span class="menu-label" data-i18n="修改日期">修改日期</span></button>
+  <hr>
+  <button id="sort-asc" type="button" data-direction="asc" role="menuitemradio"><span class="menu-check"></span><span class="menu-icon"></span><span class="menu-label" data-i18n="升序">升序</span></button>
+  <button id="sort-desc" type="button" data-direction="desc" role="menuitemradio"><span class="menu-check"></span><span class="menu-icon"></span><span class="menu-label" data-i18n="降序">降序</span></button>
+</div>
+
+<div id="upload-menu" class="popover" role="menu" hidden>
+  <button id="choose-files" type="button" data-icon="upload" role="menuitem"><span class="menu-icon"></span><span class="menu-label" data-i18n="上传文件">上传文件</span></button>
+  <button id="choose-folder" type="button" data-icon="folder" role="menuitem"><span class="menu-icon"></span><span class="menu-label" data-i18n="上传文件夹">上传文件夹</span></button>
+</div>
+
+<div id="context-menu" class="popover" role="menu" hidden>
+  <button id="context-open" type="button" data-icon="open" role="menuitem"><span class="menu-icon"></span><span class="menu-label" data-i18n="打开">打开</span></button>
+  <button id="context-download" type="button" data-icon="download" role="menuitem"><span class="menu-icon"></span><span class="menu-label" data-i18n="下载">下载</span></button>
+  <hr>
+  <button id="context-rename" type="button" data-icon="edit" role="menuitem"><span class="menu-icon"></span><span class="menu-label" data-i18n="重命名">重命名</span></button>
+  <button id="context-copy" type="button" data-icon="copy" role="menuitem"><span class="menu-icon"></span><span class="menu-label" data-i18n="复制">复制</span></button>
+  <button id="context-cut" type="button" data-icon="cut" role="menuitem"><span class="menu-icon"></span><span class="menu-label" data-i18n="剪切">剪切</span></button>
+  <hr>
+  <button id="context-delete" type="button" data-icon="trash" class="danger" role="menuitem"><span class="menu-icon"></span><span class="menu-label" data-i18n="删除">删除</span></button>
+  <hr>
+  <button id="context-favorite" type="button" data-icon="sidebar" role="menuitem"><span class="menu-icon"></span><span class="menu-label" data-i18n="添加到侧栏">添加到侧栏</span></button>
+</div>
+
+<div id="toolbar-menu" class="popover" role="menu" hidden>
+  <button id="toolbar-rename" type="button" data-icon="edit" role="menuitem"><span class="menu-icon"></span><span class="menu-label" data-i18n="重命名">重命名</span></button>
+  <button id="toolbar-copy" type="button" data-icon="copy" role="menuitem"><span class="menu-icon"></span><span class="menu-label" data-i18n="复制">复制</span></button>
+  <button id="toolbar-cut" type="button" data-icon="cut" role="menuitem"><span class="menu-icon"></span><span class="menu-label" data-i18n="剪切">剪切</span></button>
+  <button id="toolbar-paste" type="button" data-icon="paste" role="menuitem"><span class="menu-icon"></span><span class="menu-label" data-i18n="粘贴">粘贴</span></button>
+  <button id="refresh" type="button" data-icon="refresh" role="menuitem"><span class="menu-icon"></span><span class="menu-label" data-i18n="刷新">刷新</span></button>
+  <button id="keyboard-shortcuts" type="button" data-icon="keyboard" role="menuitem"><span class="menu-icon"></span><span class="menu-label" data-i18n="快捷键">快捷键</span></button>
+  <hr>
+  <button id="show-hidden" type="button" class="has-check" role="menuitemradio"><span class="menu-check"></span><span class="menu-icon"></span><span class="menu-label" data-i18n="显示隐藏文件">显示隐藏文件</span></button>
+  <button id="hide-hidden" type="button" class="has-check" role="menuitemradio"><span class="menu-check"></span><span class="menu-icon"></span><span class="menu-label" data-i18n="不显示隐藏文件">不显示隐藏文件</span></button>
+</div>
+
+<div id="blank-menu" class="popover" role="menu" hidden>
+  <button id="blank-upload-files" type="button" data-icon="upload" role="menuitem"><span class="menu-icon"></span><span class="menu-label" data-i18n="上传文件">上传文件</span></button>
+  <button id="blank-upload-folder" type="button" data-icon="folder" role="menuitem"><span class="menu-icon"></span><span class="menu-label" data-i18n="上传文件夹">上传文件夹</span></button>
+  <hr>
+  <button id="blank-refresh" type="button" data-icon="refresh" role="menuitem"><span class="menu-icon"></span><span class="menu-label" data-i18n="刷新">刷新</span></button>
+  <button id="blank-new-folder" type="button" data-icon="folderPlus" role="menuitem"><span class="menu-icon"></span><span class="menu-label" data-i18n="新建文件夹">新建文件夹</span></button>
+  <button id="blank-paste" type="button" data-icon="paste" role="menuitem"><span class="menu-icon"></span><span class="menu-label" data-i18n="粘贴">粘贴</span></button>
+  <hr>
+  <button id="blank-favorite" type="button" data-icon="sidebar" role="menuitem"><span class="menu-icon"></span><span class="menu-label" data-i18n="添加到侧栏">添加到侧栏</span></button>
+  <hr>
+  <button id="blank-view" type="button" data-icon="list" class="submenu-trigger" role="menuitem" aria-haspopup="menu"><span class="menu-icon"></span><span class="menu-label" data-i18n="视图样式">视图样式</span><span class="menu-arrow" aria-hidden="true">›</span></button>
+  <div id="blank-view-menu" class="submenu" role="menu" hidden>
+    <button id="blank-view-grid" type="button" data-view="grid" data-icon="grid" class="has-check" role="menuitemradio"><span class="menu-check"></span><span class="menu-icon"></span><span class="menu-label" data-i18n="网格">网格</span></button>
+    <button id="blank-view-list" type="button" data-view="list" data-icon="list" class="has-check" role="menuitemradio"><span class="menu-check"></span><span class="menu-icon"></span><span class="menu-label" data-i18n="列表">列表</span></button>
+  </div>
+</div>
+
+<div id="sidebar-menu" class="popover" role="menu" hidden>
+  <button id="sidebar-settings" type="button" data-icon="settings" role="menuitem"><span class="menu-icon"></span><span class="menu-label" data-i18n="设置">设置</span></button>
+  <hr>
+  <button id="sidebar-login" type="button" data-icon="login" role="menuitem"><span class="menu-icon"></span><span class="menu-label" data-i18n="登录其他用户">登录其他用户</span></button>
+  <button id="logout-button" type="button" data-icon="remove" class="danger" role="menuitem"><span class="menu-icon"></span><span class="menu-label" data-i18n="退出登录">退出登录</span></button>
+  <hr>
+  <button id="sidebar-collapse" type="button" data-icon="sidebar" role="menuitem"><span class="menu-icon"></span><span class="menu-label" data-i18n="收起侧栏">收起侧栏</span></button>
+</div>
+
+<div id="bookmark-menu" class="popover" role="menu" hidden>
+  <button id="bookmark-remove" type="button" data-icon="remove" role="menuitem"><span class="menu-icon"></span><span class="menu-label" data-i18n="从侧栏中移除">从侧栏中移除</span></button>
+  <button id="bookmark-rename" type="button" data-icon="edit" role="menuitem"><span class="menu-icon"></span><span class="menu-label" data-i18n="添加备注名">添加备注名</span></button>
+</div>
+
+<div id="column-menu" class="popover" role="menu" hidden>
+  <button id="reset-width" type="button" class="plain" role="menuitem" data-i18n="重置宽度">重置宽度</button>
+  <button id="reset-all-widths" type="button" class="plain" role="menuitem" data-i18n="重置全部">重置全部</button>
+</div>
+
+<dialog id="shortcuts-dialog" class="shortcuts-panel" aria-label="快捷键" data-i18n-aria-label="快捷键">
+  <div class="shortcuts-head"><h2 data-i18n="快捷键">快捷键</h2><button id="shortcuts-close" class="dialog-close" type="button" aria-label="关闭" data-i18n-aria-label="关闭">&times;</button></div>
+  <div class="shortcuts-list">
+    <div class="shortcut-row"><span class="shortcut-title" data-i18n="打开">打开</span><span class="shortcut-keys" data-keys="Enter"></span></div>
+    <div class="shortcut-row"><span class="shortcut-title" data-i18n="返回">返回</span><span class="shortcut-keys" data-keys="Esc"></span></div>
+    <div class="shortcut-row"><span class="shortcut-title" data-i18n="下载">下载</span><span class="shortcut-keys" data-keys="Ctrl D" data-mac-keys="⌘ D"></span></div>
+    <div class="shortcut-row"><span class="shortcut-title" data-i18n="删除">删除</span><span class="shortcut-keys" data-keys="Delete" data-mac-keys="⌘ ⌫"></span></div>
+    <div class="shortcut-row"><span class="shortcut-title" data-i18n="全选">全选</span><span class="shortcut-keys" data-keys="Ctrl A" data-mac-keys="⌘ A"></span></div>
+    <div class="shortcut-row"><span class="shortcut-title" data-i18n="多选">多选</span><span class="shortcut-keys" data-keys="Ctrl" data-mac-keys="⌘"></span></div>
+    <div class="shortcut-row"><span class="shortcut-title" data-i18n="连续选择">连续选择</span><span class="shortcut-keys" data-keys="Shift" data-mac-keys="⇧"></span></div>
+    <div class="shortcut-row"><span class="shortcut-title" data-i18n="放大">放大</span><span class="shortcut-keys" data-keys="+"></span></div>
+    <div class="shortcut-row"><span class="shortcut-title" data-i18n="缩小">缩小</span><span class="shortcut-keys" data-keys="-"></span></div>
+    <div class="shortcut-row"><span class="shortcut-title" data-i18n="切换视图样式">切换视图样式</span><span class="shortcut-keys" data-keys="V"></span></div>
+  </div>
+</dialog>
+
+<dialog id="bookmark-dialog">
+  <form id="bookmark-form">
+    <h2 id="bookmark-title" data-i18n="添加备注名">添加备注名</h2>
+    <label class="field"><input id="bookmark-alias" type="text" maxlength="80" autocomplete="off"></label>
+    <div class="dialog-actions"><button id="bookmark-cancel" type="button" data-i18n="取消">取消</button><button type="submit" class="primary" data-i18n="确认">确认</button></div>
+  </form>
+</dialog>
+
+<dialog id="login-dialog">
+  <form id="login-form">
+     <h2 data-i18n="登录文件共享">登录文件共享</h2>
+    <label class="field"><span data-i18n="用户名">用户名</span><input id="login-user" name="name" type="text" autocomplete="username" required></label>
+    <label class="field"><span data-i18n="密码">密码</span><input id="login-pass" name="password" type="password" autocomplete="current-password"></label>
+    <p id="login-error" class="form-error" role="alert"></p>
+    <div class="dialog-actions"><button id="login-cancel" type="button" data-i18n="取消">取消</button><button id="login-submit" type="submit" class="primary" data-i18n="登录">登录</button></div>
+  </form>
+</dialog>
+
+<dialog id="create-dialog">
+  <form id="create-form">
+    <h2 id="create-title" data-i18n="新建文件夹">新建文件夹</h2>
+    <p class="dialog-note" data-i18n="名称不能包含: /  ? * : | &lt; &gt;">名称不能包含: /  ? * : | &lt; &gt;</p>
+    <label class="field"><input id="create-name" type="text" maxlength="255" autocomplete="off" placeholder="输入文件夹名称" data-i18n-placeholder="输入文件夹名称"></label>
+    <p id="create-error" class="form-error" role="alert"></p>
+    <div class="dialog-actions"><button id="create-cancel" type="button" data-i18n="取消">取消</button><button id="create-submit" type="submit" class="primary" disabled data-i18n="创建">创建</button></div>
+  </form>
+</dialog>
+
+<dialog id="rename-dialog">
+  <form id="rename-form">
+    <h2 data-i18n="重命名">重命名</h2>
+    <label class="field"><input id="rename-input" type="text" maxlength="255" autocomplete="off"></label>
+    <p id="rename-error" class="form-error" role="alert"></p>
+    <div class="dialog-actions"><button id="rename-cancel" type="button" data-i18n="取消">取消</button><button id="rename-submit" type="submit" class="primary" data-i18n="重命名">重命名</button></div>
+  </form>
+</dialog>
+
+<dialog id="delete-dialog">
+  <h2 id="delete-title"></h2>
+  <p class="dialog-note" id="delete-text" data-i18n="文件删除后将无法恢复">文件删除后将无法恢复</p>
+  <p id="delete-error" class="form-error" role="alert"></p>
+  <div class="dialog-actions"><button id="delete-cancel" type="button" data-i18n="取消">取消</button><button id="delete-confirm" type="button" class="danger-button" data-i18n="删除">删除</button></div>
+</dialog>
+
+<dialog id="conflict-dialog">
+  <h2 id="conflict-title"></h2>
+  <label class="check-field"><input id="conflict-apply" type="checkbox"><span data-i18n="应用全部">应用全部</span></label>
+  <div class="dialog-actions conflict-actions"><button id="conflict-stop" type="button" data-i18n="停止">停止</button><button id="conflict-skip" type="button" data-i18n="跳过">跳过</button><button id="conflict-keep" type="button" data-i18n="保留两者">保留两者</button><button id="conflict-replace" type="button" data-i18n="替换">替换</button></div>
+</dialog>
+
+<dialog id="download-dialog">
+  <h2 data-i18n="选择了多个文件，请选择下载方式">选择了多个文件，请选择下载方式</h2>
+  <p class="dialog-note" data-i18n="注意: 分开下载时，请允许浏览器下载多个文件，如果文件较多，建议选择打包下载方式。">注意: 分开下载时，请允许浏览器下载多个文件，如果文件较多，建议选择打包下载方式。</p>
+  <div class="dialog-actions download-actions"><button id="download-separate" type="button"></button><button id="download-bundle" type="button" class="primary"></button></div>
+</dialog>
+
+<dialog id="settings-dialog">
+  <div class="settings-head"><h2 data-i18n="设置">设置</h2><button id="settings-close" class="dialog-close" type="button" aria-label="关闭" data-i18n-aria-label="关闭">&times;</button></div>
+  <div class="settings-body">
+    <div class="settings-row"><span class="settings-label" data-i18n="主题">主题</span><button id="theme-button" class="settings-value" type="button" aria-haspopup="menu" aria-expanded="false"><span id="theme-value" data-i18n="系统">系统</span></button></div>
+    <div class="settings-row"><span class="settings-label" data-i18n="语言">语言</span><button id="language-button" class="settings-value" type="button" aria-haspopup="menu" aria-expanded="false"><span id="language-value" data-i18n="简体中文">简体中文</span></button></div>
+    <div class="settings-row settings-row-accent"><span class="settings-label" data-i18n="主题色">主题色</span><div id="accent-options" class="accent-options" role="radiogroup" aria-label="主题色" data-i18n-aria-label="主题色">
+      <button class="accent-dot" type="button" data-accent="blue" aria-label="蓝色" data-i18n-aria-label="蓝色"><span class="accent-check" aria-hidden="true">✓</span></button>
+      <button class="accent-dot" type="button" data-accent="purple" aria-label="紫色" data-i18n-aria-label="紫色"><span class="accent-check" aria-hidden="true">✓</span></button>
+      <button class="accent-dot" type="button" data-accent="pink" aria-label="粉色" data-i18n-aria-label="粉色"><span class="accent-check" aria-hidden="true">✓</span></button>
+      <button class="accent-dot" type="button" data-accent="red" aria-label="红色" data-i18n-aria-label="红色"><span class="accent-check" aria-hidden="true">✓</span></button>
+      <button class="accent-dot" type="button" data-accent="orange" aria-label="橙色" data-i18n-aria-label="橙色"><span class="accent-check" aria-hidden="true">✓</span></button>
+      <button class="accent-dot" type="button" data-accent="yellow" aria-label="黄色" data-i18n-aria-label="黄色"><span class="accent-check" aria-hidden="true">✓</span></button>
+      <button class="accent-dot" type="button" data-accent="green" aria-label="绿色" data-i18n-aria-label="绿色"><span class="accent-check" aria-hidden="true">✓</span></button>
+    </div></div>
+  </div>
+  <div id="theme-menu" class="popover check-menu settings-menu" role="menu" hidden>
+    <button type="button" data-theme="system" role="menuitemradio"><span class="menu-check"></span><span class="menu-icon"></span><span class="menu-label" data-i18n="系统">系统</span></button>
+    <button type="button" data-theme="light" role="menuitemradio"><span class="menu-check"></span><span class="menu-icon"></span><span class="menu-label" data-i18n="浅色">浅色</span></button>
+    <button type="button" data-theme="dark" role="menuitemradio"><span class="menu-check"></span><span class="menu-icon"></span><span class="menu-label" data-i18n="深色">深色</span></button>
+  </div>
+  <div id="language-menu" class="popover check-menu settings-menu" role="menu" hidden>
+    <button type="button" data-language="zh-CN" role="menuitemradio"><span class="menu-check"></span><span class="menu-icon"></span><span class="menu-label" data-i18n="简体中文">简体中文</span></button>
+    <button type="button" data-language="en" role="menuitemradio"><span class="menu-check"></span><span class="menu-icon"></span><span class="menu-label">English</span></button>
+  </div>
+</dialog>
+
+
+<dialog id="upload-error-dialog">
+  <h2 id="upload-error-title" data-i18n="上传失败">上传失败</h2>
+  <p class="dialog-note" id="upload-error-text"></p>
+  <div class="dialog-actions"><button id="upload-error-ok" type="button" class="primary" data-i18n="好的">好的</button></div>
+</dialog>
+
+<dialog id="move-dialog">
+  <h2 data-i18n="移动文件">移动文件</h2>
+  <p class="dialog-note" id="move-text"></p>
+  <div class="dialog-actions"><button id="move-cancel" type="button" data-i18n="取消">取消</button><button id="move-confirm" type="button" class="primary" data-i18n="确认">确认</button></div>
+</dialog>
+
+<input id="file-input" type="file" multiple hidden>
+<input id="folder-input" type="file" webkitdirectory multiple hidden>
+<div id="drop-overlay" hidden></div>
+<div id="move-overlay" hidden></div>
+<div id="drag-ghost" class="drag-ghost" aria-hidden="true"></div>
+<div id="transfers" hidden>
+  <div class="transfer-head"><p class="transfer-title" id="transfer-title"><span data-i18n="正在上传">正在上传</span> <strong id="transfer-name"></strong></p><button id="cancel-upload" type="button" data-i18n="取消">取消</button></div>
+  <div class="transfer-detail-wrap"><p class="transfer-detail" id="transfer-detail"></p></div>
+  <div class="transfer-progress" id="progress" role="progressbar" aria-label="上传进度" data-i18n-aria-label="上传进度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div id="progress-fill" class="transfer-progress-fill"></div></div>
+</div>
+<div id="toast" role="status" aria-live="polite" hidden><span id="toast-icon" aria-hidden="true"></span><p id="toast-text"></p></div>
+</body>
+</html>

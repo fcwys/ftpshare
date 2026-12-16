@@ -1,0 +1,704 @@
+package com.github.ghmxr.ftpshare;
+
+import com.github.ghmxr.ftpshare.http.HttpFileServer;
+import org.junit.*;
+import org.junit.rules.TemporaryFolder;
+import java.io.*;
+import java.net.*;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.util.Map;
+import java.util.Arrays;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.zip.*;
+import static org.junit.Assert.*;
+
+public class HttpFileServerTest {
+    @Rule public TemporaryFolder temporary = new TemporaryFolder();
+    private HttpFileServer server;
+    private File root;
+    private File userRoot;
+    private volatile boolean anonymous = true, upload, zip = true, thumbnails = true;
+    private final java.util.concurrent.atomic.AtomicInteger loginChecks = new java.util.concurrent.atomic.AtomicInteger();
+    private String loginName = "alice", loginPassword = "secret";
+    private String networks = "";
+    private final Map<String, String> locationStore = new ConcurrentHashMap<>();
+    @Before public void start() throws Exception {
+        root = temporary.newFolder("share");
+        userRoot = root;
+        server = new HttpFileServer(0, new HttpFileServer.Config() {
+            public String networks() { return networks; }
+            public HttpFileServer.User anonymous() { return anonymous ? new HttpFileServer.User("guest", root, upload) : null; }
+            public HttpFileServer.User login(String name, String password) { loginChecks.incrementAndGet(); return name.equals(loginName) && password.equals(loginPassword) ? new HttpFileServer.User(name, userRoot, true) : null; }
+            public boolean zipEnabled() { return zip; }
+            public String defaultView() { return "list"; }
+            public boolean thumbnailsEnabled() { return thumbnails; }
+            public InputStream asset(String name) { return new ByteArrayInputStream("page".getBytes(StandardCharsets.UTF_8)); }
+            public String locations(String scope) { return locationStore.getOrDefault(scope, "[]"); }
+            public void saveLocations(String scope, String json) { locationStore.put(scope, json); }
+        });
+    }
+    @After public void stop() { if (server != null) server.close(); }
+    private static class Response {
+        String header;
+        byte[] body;
+        int status() { return Integer.parseInt(header.split(" ")[1]); }
+        String text() { return new String(body, StandardCharsets.UTF_8); }
+    }
+    private Response request(String method, String path, String body, String extra) throws Exception {
+        return request(method, path, body.getBytes(StandardCharsets.UTF_8), extra);
+    }
+    private Response request(String method, String path, byte[] data, String extra) throws Exception {
+        try (Socket socket = new Socket("127.0.0.1", server.port())) {
+            socket.setSoTimeout(5000);
+            String header = method + " " + path + " HTTP/1.1\r\nHost: 127.0.0.1:" + server.port()
+                    + "\r\nContent-Length: " + data.length + "\r\n" + extra + "\r\n";
+            socket.getOutputStream().write(header.getBytes(StandardCharsets.UTF_8)); socket.getOutputStream().write(data);
+            ByteArrayOutputStream output = new ByteArrayOutputStream();
+            byte[] buffer = new byte[4096]; int n;
+            while ((n = socket.getInputStream().read(buffer)) != -1) output.write(buffer, 0, n);
+            byte[] all = output.toByteArray();
+            int split = -1;
+            for (int i = 0; i + 3 < all.length; i++) if (all[i] == 13 && all[i+1] == 10 && all[i+2] == 13 && all[i+3] == 10) { split = i; break; }
+            assertTrue("HTTP header missing", split >= 0);
+            Response response = new Response(); response.header = new String(all, 0, split, StandardCharsets.UTF_8);
+            response.body = java.util.Arrays.copyOfRange(all, split + 4, all.length); return response;
+        }
+    }
+    private Response post(String path, String body) throws Exception {
+        return request("POST", path, body, "X-FTPShare: 1\r\n");
+    }
+    private static String enc(String value) throws Exception { return URLEncoder.encode(value, "UTF-8"); }
+    private static String loginForm(String name, String password) throws Exception {
+        return "name=" + enc(java.util.Base64.getEncoder().encodeToString(name.getBytes(StandardCharsets.UTF_8)))
+                + "&password=" + enc(java.util.Base64.getEncoder().encodeToString(password.getBytes(StandardCharsets.UTF_8)));
+    }
+    private static String read(File file) throws Exception { return new String(Files.readAllBytes(file.toPath()), StandardCharsets.UTF_8); }
+    private static int countOf(String text, String needle) {
+        int count = 0;
+        for (int index = text.indexOf(needle); index >= 0; index = text.indexOf(needle, index + needle.length())) count++;
+        return count;
+    }
+    private static String entry(String json, String name) {
+        int index = json.indexOf("\"name\":\"" + name + "\"");
+        if (index < 0) return null;
+        int start = json.lastIndexOf('{', index);
+        int end = json.indexOf('}', index);
+        return start < 0 || end < 0 ? null : json.substring(start, end + 1);
+    }
+    private static String repeat(char c, int count) {
+        StringBuilder builder = new StringBuilder();
+        for (int i = 0; i < count; i++) builder.append(c);
+        return builder.toString();
+    }
+    @Test public void loginAlwaysUsesBase64WithoutAnEncodingField() throws Exception {
+        anonymous = false;
+        for (String field : new String[]{"name"}) {
+            Response login = post("/api/login", loginForm("alice", "secret"));
+            assertEquals(200, login.status());
+            String cookie = login.header.split("Set-Cookie: ")[1].split(";")[0];
+            assertEquals(200, request("GET", "/api/list?path=", "", "Cookie: " + cookie + "\r\n").status());
+            assertEquals(401, post("/api/login", loginForm("alice", "wrong")).status());
+        }
+        assertNotEquals(200, post("/api/login", "name=alice&password=secret").status());
+        String legacyName = java.util.Base64.getEncoder().encodeToString("alice".getBytes(StandardCharsets.UTF_8));
+        String legacyPassword = java.util.Base64.getEncoder().encodeToString("secret".getBytes(StandardCharsets.UTF_8));
+        assertEquals(401, post("/api/login", "user="+enc(legacyName)+"&password="+enc(legacyPassword)).status());
+        loginName = "测试用户😀"; loginPassword = "密码 +/&=😀";
+        assertEquals(200, post("/api/login", loginForm(loginName, loginPassword)).status());
+    }
+    @Test public void encodedLoginCachesIdentityAndLogoutRevokesSession() throws Exception {
+        anonymous = false;
+        String name = java.util.Base64.getEncoder().encodeToString("alice".getBytes(StandardCharsets.UTF_8));
+        String password = java.util.Base64.getEncoder().encodeToString("secret".getBytes(StandardCharsets.UTF_8));
+        Response login = post("/api/login","name="+enc(name)+"&password="+enc(password));
+        assertEquals(200,login.status());
+        String cookie = login.header.split("Set-Cookie: ")[1].split(";")[0];
+        for (int i=0;i<4;i++) assertEquals(200,request("GET","/api/list","","Cookie: "+cookie+"\r\n").status());
+        assertEquals("Password derivation must only run at login",1,loginChecks.get());
+        assertEquals(200,request("POST","/api/logout","","X-FTPShare: 1\r\nCookie: "+cookie+"\r\n").status());
+        assertEquals(401,request("GET","/api/list","","Cookie: "+cookie+"\r\n").status());
+        assertEquals(400,post("/api/login","name=!!!&password=!!!").status());
+    }
+    @Test public void removingAnonymousAccessImmediatelyProtectsEveryPrivateRoute() throws Exception {
+        assertEquals(200, request("GET", "/api/list", "", "").status());
+        anonymous = false;
+        for (String path : new String[]{"/api/list", "/api/media?path=photo.jpg", "/api/download?path=private", "/api/thumbnail?path=photo.jpg", "/api/locations"})
+            assertEquals(path, 401, request("GET", path, "", "").status());
+        for (String path : new String[]{"/api/upload?path=private", "/api/mkdir?path=private", "/api/delete", "/api/bundle"})
+            assertEquals(path, 401, post(path, "").status());
+    }
+    @Test public void assetsSupportGzipAndConditionalCacheWithoutCachingPrivateData() throws Exception {
+        Response plain = request("GET","/app.js","","");
+        assertEquals("page",plain.text()); assertTrue(plain.header.contains("Cache-Control: public, no-cache"));
+        String etag = plain.header.split("ETag: ")[1].split("\r\n")[0];
+        assertTrue(request("GET","/app.js?v="+etag.replace("\"",""),"","").header.contains("max-age=31536000, immutable"));
+        assertTrue(request("GET","/app.js?v=old","","").header.contains("public, no-cache"));
+        Response unchanged = request("GET","/app.js","","If-None-Match: "+etag+"\r\n");
+        assertEquals(304,unchanged.status()); assertEquals(0,unchanged.body.length);
+        Response gzip = request("GET","/app.js","","Accept-Encoding: gzip\r\n");
+        assertTrue(gzip.header.contains("Content-Encoding: gzip"));
+        try(GZIPInputStream input = new GZIPInputStream(new ByteArrayInputStream(gzip.body))) { assertEquals('p',input.read()); assertEquals('a',input.read()); }
+        assertTrue(request("GET","/api/list","","").header.contains("Cache-Control: no-store"));
+    }
+    @Test public void thumbnailsCanBeDisabledBeforeAnyDecoderRuns() throws Exception {
+        thumbnails = false;
+        Files.write(new File(root,"photo.jpg").toPath(),new byte[]{1,2,3});
+        assertTrue(request("GET","/api/list","","").text().contains("\"thumbnails\":false"));
+        assertEquals(403,request("GET","/api/thumbnail?path=photo.jpg","","").status());
+    }
+    @Test public void downloadRangesUseLongOffsetsAndIfRange() throws Exception {
+        File big = new File(root,"big.bin"); long size = 3L*1024*1024*1024+5;
+        try(RandomAccessFile file = new RandomAccessFile(big,"rw")) { file.setLength(size); file.seek(size-4); file.write("tail".getBytes(StandardCharsets.UTF_8)); }
+        Response head = request("HEAD","/api/download?path=big.bin","","");
+        assertEquals(200,head.status()); assertEquals(0,head.body.length); assertTrue(head.header.contains("Content-Length: "+size));
+        Response tail = request("GET","/api/download?path=big.bin","","Range: bytes="+(size-4)+"-\r\n");
+        assertEquals(206,tail.status()); assertEquals("tail",tail.text());
+        assertEquals(416,request("GET","/api/download?path=big.bin","","Range: bytes="+size+"-\r\n").status());
+        Files.write(new File(root,"small.bin").toPath(),"012345".getBytes(StandardCharsets.UTF_8));
+        assertEquals("45",request("GET","/api/download?path=small.bin","","Range: bytes=-2\r\n").text());
+        Response changed = request("GET","/api/download?path=small.bin","","Range: bytes=2-\r\nIf-Range: \"old\"\r\n");
+        assertEquals(200,changed.status()); assertEquals("012345",changed.text());
+    }
+    @Test public void mediaStreamsRangesAndHeadWithoutUploadPermission() throws Exception {
+        Files.write(new File(root, "clip.MP4").toPath(), "0123456789".getBytes(StandardCharsets.UTF_8));
+        Response full = request("GET", "/api/media?path=clip.MP4", "", "");
+        assertEquals(200, full.status()); assertEquals("0123456789", full.text());
+        assertTrue(full.header.contains("Content-Type: video/mp4"));
+        assertTrue(full.header.contains("Content-Disposition: inline"));
+        Response range = request("GET", "/api/media?path=clip.MP4", "", "Range: bytes=2-5\r\n");
+        assertEquals(206, range.status()); assertEquals("2345", range.text());
+        assertTrue(range.header.contains("Content-Range: bytes 2-5/10"));
+        assertEquals("789", request("GET", "/api/media?path=clip.MP4", "", "Range: bytes=-3\r\n").text());
+        assertEquals("89", request("GET", "/api/media?path=clip.MP4", "", "Range: bytes=8-\r\n").text());
+        assertEquals("89", request("GET", "/api/media?path=clip.MP4", "", "Range: bytes=8-999\r\n").text());
+        Response head = request("HEAD", "/api/media?path=clip.MP4", "", "");
+        assertEquals(200, head.status()); assertEquals(0, head.body.length); assertTrue(head.header.contains("Content-Length: 10"));
+        for (String bad : new String[]{"bytes=20-", "bytes=5-2", "bytes=-0", "bytes=-", "bytes=0-1,3-4", "bytes=999999999999999999999999999-"}) {
+            Response invalid = request("GET", "/api/media?path=clip.MP4", "", "Range: " + bad + "\r\n");
+            assertEquals(416, invalid.status()); assertTrue(invalid.header.contains("Content-Range: bytes */10"));
+        }
+        Files.write(new File(root, "empty.mp4").toPath(), new byte[0]);
+        assertEquals(200, request("GET", "/api/media?path=empty.mp4", "", "").status());
+        assertEquals(416, request("GET", "/api/media?path=empty.mp4", "", "Range: bytes=0-\r\n").status());
+    }
+    @Test public void mediaUsesAccountRootAndRejectsNonMedia() throws Exception {
+        Files.write(new File(root, "photo.png").toPath(), new byte[]{1,2,3});
+        Files.write(new File(root, "script.html").toPath(), "<script>alert(1)</script>".getBytes(StandardCharsets.UTF_8));
+        assertTrue(request("GET", "/api/media?path=photo.png", "", "").header.contains("Content-Type: image/png"));
+        assertEquals(415, request("GET", "/api/media?path=script.html", "", "").status());
+        assertEquals(404, request("GET", "/api/media?path=missing.png", "", "").status());
+        assertEquals(400, request("GET", "/api/media?path=../outside.png", "", "").status());
+        anonymous = false;
+        assertEquals(401, request("GET", "/api/media?path=photo.png", "", "").status());
+        userRoot = temporary.newFolder("privateMedia");
+        Response login = request("POST", "/api/login", loginForm("alice", "secret"), "X-FTPShare: 1\r\n");
+        String cookie = login.header.split("Set-Cookie: ")[1].split(";")[0];
+        assertEquals(404, request("GET", "/api/media?path=photo.png", "", "Cookie: " + cookie + "\r\n").status());
+    }
+    @Test public void creationRequiresUploadAndDoesNotReplaceExistingItems() throws Exception {
+        assertEquals(403, request("POST", "/api/mkdir?exclusive=1&path=folder", "", "X-FTPShare: 1\r\n").status());
+        upload = true;
+        assertEquals(200, request("POST", "/api/mkdir?exclusive=1&path=folder", "", "X-FTPShare: 1\r\n").status());
+        assertEquals(409, request("POST", "/api/mkdir?exclusive=1&path=folder", "", "X-FTPShare: 1\r\n").status());
+        assertEquals(200, request("POST", "/api/upload?path=empty.txt", "", "X-FTPShare: 1\r\n").status());
+        assertTrue(new File(root, "empty.txt").isFile());
+        assertEquals(409, request("POST", "/api/upload?path=empty.txt", "", "X-FTPShare: 1\r\n").status());
+    }
+    @Test public void anonymousReadIsDefaultAndNamesAreEscaped() throws Exception {
+        Files.write(new File(root, "中文 & 文件.txt").toPath(), new byte[]{1,2});
+        Response response = request("GET", "/api/list", "", "");
+        assertEquals(200, response.status()); assertTrue(response.text().contains("中文 & 文件.txt")); assertTrue(response.text().contains("\"upload\":false"));
+        assertEquals(403, request("POST", "/api/upload?path=forbidden", "abc", "X-FTPShare: 1\r\n").status());
+        assertFalse(new File(root, "forbidden").exists());
+    }
+    @Test public void uploadPreservesFoldersAndNeverOverwrites() throws Exception {
+        upload = true;
+        assertEquals(200, request("POST", "/api/mkdir?path=empty/sub", "", "X-FTPShare: 1\r\n").status());
+        assertTrue(new File(root, "empty/sub").isDirectory());
+        assertEquals(200, request("POST", "/api/upload?path=folder/nested/file.txt", "hello", "X-FTPShare: 1\r\n").status());
+        assertEquals("hello", request("GET", "/api/download?path=folder/nested/file.txt", "", "").text());
+        assertEquals(409, request("POST", "/api/upload?path=folder/nested/file.txt", "bad", "X-FTPShare: 1\r\n").status());
+        assertEquals("hello", request("GET", "/api/download?path=folder/nested/file.txt", "", "").text());
+    }
+    @Test public void duplicateUploadCanBeCheckedAndResolvedWithoutClosingUnreadBody() throws Exception {
+        upload = true;
+        String name = "WPS2025 专业增强版.exe";
+        String encoded = URLEncoder.encode(name, "UTF-8");
+        File existing = new File(root, name);
+        Files.write(existing.toPath(), "original".getBytes(StandardCharsets.UTF_8));
+        Response check = request("GET", "/api/upload-check?path=" + encoded, "", "");
+        assertEquals(409, check.status());
+        assertTrue(check.text().contains("\"code\":\"conflict\""));
+
+        byte[] large = new byte[2 * 1024 * 1024];
+        Arrays.fill(large, (byte) 7);
+        Response conflict = request("POST", "/api/upload?path=" + encoded, large, "X-FTPShare: 1\r\n");
+        assertEquals(409, conflict.status());
+        assertTrue(conflict.text().contains("\"code\":\"conflict\""));
+        assertEquals("original", new String(Files.readAllBytes(existing.toPath()), StandardCharsets.UTF_8));
+
+        assertEquals(200, request("POST", "/api/upload?path=" + encoded + "&conflict=keep", "copy".getBytes(StandardCharsets.UTF_8), "X-FTPShare: 1\r\n").status());
+        assertEquals("copy", new String(Files.readAllBytes(new File(root, "WPS2025 专业增强版 (1).exe").toPath()), StandardCharsets.UTF_8));
+        assertEquals(200, request("POST", "/api/upload?path=" + encoded + "&conflict=replace", "replacement".getBytes(StandardCharsets.UTF_8), "X-FTPShare: 1\r\n").status());
+        assertEquals("replacement", new String(Files.readAllBytes(existing.toPath()), StandardCharsets.UTF_8));
+        assertFalse(java.util.Arrays.stream(root.listFiles()).anyMatch(file -> file.getName().startsWith(".ftpshare-upload-")));
+    }
+    @Test public void zipStreamsUnicodeAndEmptyDirectoriesAndHonorsSwitch() throws Exception {
+        File folder = new File(root, "目录"); assertTrue(new File(folder, "空目录").mkdirs());
+        Files.write(new File(folder, "你好.txt").toPath(), "content".getBytes(StandardCharsets.UTF_8));
+        Response response = request("GET", "/api/download?path=" + URLEncoder.encode("目录", "UTF-8"), "", "");
+        assertEquals(200, response.status());
+        assertTrue(response.header.matches("(?s).*Content-Disposition: attachment; filename\\*=UTF-8''ShareFiles_\\d{8}_\\d{6}\\.zip.*"));
+        java.util.Set<String> names = new java.util.HashSet<>();
+        try (ZipInputStream in = new ZipInputStream(new ByteArrayInputStream(response.body))) {
+            ZipEntry entry; while ((entry = in.getNextEntry()) != null) names.add(entry.getName());
+        }
+        assertTrue(names.contains("目录/你好.txt")); assertTrue(names.contains("目录/空目录/"));
+        zip = false;
+        assertEquals(403, request("GET", "/api/download?path=" + URLEncoder.encode("目录", "UTF-8"), "", "").status());
+    }
+    @Test public void accountLoginLogoutAndAnonymousDisabled() throws Exception {
+        anonymous = false;
+        assertEquals(200, request("GET", "/", "", "").status());
+        assertEquals(401, request("GET", "/api/list", "", "").status());
+        assertEquals(401, request("POST", "/api/login", loginForm("alice", "bad"), "X-FTPShare: 1\r\n").status());
+        Response login = request("POST", "/api/login", loginForm("alice", "secret"), "X-FTPShare: 1\r\n");
+        assertEquals(200, login.status());
+        String cookie = login.header.split("Set-Cookie: ")[1].split(";")[0];
+        Response listing = request("GET", "/api/list", "", "Cookie: " + cookie + "\r\n");
+        assertEquals(200, listing.status()); assertTrue(listing.text().contains("\"upload\":true"));
+        assertEquals(200, request("POST", "/api/logout", "", "X-FTPShare: 1\r\nCookie: " + cookie + "\r\n").status());
+        assertEquals(401, request("GET", "/api/list", "", "Cookie: " + cookie + "\r\n").status());
+    }
+    @Test public void traversalAndSymlinkCannotEscapeSharedRoot() throws Exception {
+        File outside = temporary.newFile("private.txt"); Files.write(outside.toPath(), "private".getBytes(StandardCharsets.UTF_8));
+        assertEquals(400, request("GET", "/api/download?path=..%2Fprivate.txt", "", "").status());
+        assertEquals(400, request("GET", "/api/download?path=%2Fprivate.txt", "", "").status());
+        try { HttpFileServer.resolve(root, "../private.txt"); fail("Traversal accepted"); } catch (IOException expected) { }
+        try { Files.createSymbolicLink(new File(root, "link").toPath(), outside.toPath()); }
+        catch (IOException | UnsupportedOperationException e) { return; }
+        assertEquals(400, request("GET", "/api/download?path=link", "", "").status());
+    }
+    @Test public void namedAccountHasItsOwnRootAndUploadPermission() throws Exception {
+        userRoot = temporary.newFolder("alice");
+        Files.write(new File(userRoot, "alice-only.txt").toPath(), "private".getBytes(StandardCharsets.UTF_8));
+        assertFalse(request("GET", "/api/list", "", "").text().contains("alice-only.txt"));
+        Response login = request("POST", "/api/login", loginForm("alice", "secret"), "X-FTPShare: 1\r\n");
+        String cookie = login.header.split("Set-Cookie: ")[1].split(";")[0];
+        assertTrue(request("GET", "/api/list", "", "Cookie: " + cookie + "\r\n").text().contains("alice-only.txt"));
+        assertEquals(200, request("POST", "/api/upload?path=uploaded.txt", "alice", "X-FTPShare: 1\r\nCookie: " + cookie + "\r\n").status());
+        assertTrue(new File(userRoot, "uploaded.txt").isFile());
+        assertFalse(new File(root, "uploaded.txt").exists());
+        assertEquals(404, request("GET", "/api/download?path=uploaded.txt", "", "").status());
+    }
+    @Test public void networkRestrictionsAndRequestVerificationAreEnforced() throws Exception {
+        networks = "192.168.0.0/16";
+        assertEquals(403, request("GET", "/api/list", "", "").status());
+        networks = "127.0.0.0/8,192.168.0.0/16";
+        assertEquals(200, request("GET", "/api/list", "", "").status());
+        assertEquals(403, request("POST", "/api/login", loginForm("alice", "secret"), "").status());
+        for (String invalid : new String[]{"192.168.0.0/33", "10.0.0.1/-1", "example.com/24", "1.1.1.1/"}) {
+            try { HttpFileServer.validateNetworks(invalid); fail(invalid); } catch (IllegalArgumentException expected) { }
+        }
+        HttpFileServer.validateNetworks("192.168.0.0/16,::1/128");
+    }
+    @Test public void selectedFilesAndFoldersShareOneZipWithoutDuplicateDescendants() throws Exception {
+        assertTrue(new File(root, "folder/empty").mkdirs());
+        Files.write(new File(root, "folder/a.txt").toPath(), "A".getBytes(StandardCharsets.UTF_8));
+        Files.write(new File(root, "b.txt").toPath(), "B".getBytes(StandardCharsets.UTF_8));
+        Response prepared = request("POST", "/api/bundle", "count=3&path0=folder&path1=folder%2Fa.txt&path2=b.txt", "X-FTPShare: 1\r\n");
+        assertEquals(200, prepared.status());
+        String ticket = prepared.text().split("\"")[3];
+        Response response = request("GET", "/api/bundle?ticket=" + ticket, "", "");
+        assertEquals(200, response.status());
+        assertTrue(response.header.matches("(?s).*Content-Disposition: attachment; filename=ShareFiles_\\d{8}_\\d{6}\\.zip.*"));
+        java.util.Set<String> names = new java.util.HashSet<>();
+        try (ZipInputStream in = new ZipInputStream(new ByteArrayInputStream(response.body))) {
+            ZipEntry entry; while ((entry = in.getNextEntry()) != null) assertTrue("Duplicate entry", names.add(entry.getName()));
+        }
+        assertTrue(names.contains("folder/a.txt")); assertTrue(names.contains("folder/empty/")); assertTrue(names.contains("b.txt"));
+        assertEquals(404, request("GET", "/api/bundle?ticket=" + ticket, "", "").status());
+    }
+    @Test public void bundlePathsAreRelativeToCurrentDirectoryAndPreserveChildren() throws Exception {
+        File base = new File(root, "A/当前目录");
+        assertTrue(new File(base, "子目录/empty").mkdirs());
+        Files.write(new File(base, "a.txt").toPath(), "A".getBytes(StandardCharsets.UTF_8));
+        Files.write(new File(base, "子目录/a.txt").toPath(), "B".getBytes(StandardCharsets.UTF_8));
+        String prefix = java.net.URLEncoder.encode("A/当前目录", "UTF-8");
+        Response prepared = request("POST", "/api/bundle", "base=" + prefix + "&count=3&path0=" + prefix + "%2Fa.txt&path1=" + prefix + "%2F子目录&path2=" + prefix + "%2F子目录%2Fa.txt", "X-FTPShare: 1\r\n");
+        assertEquals(200, prepared.status());
+        Response response = request("GET", "/api/bundle?ticket=" + prepared.text().split("\"")[3], "", "");
+        assertEquals(200, response.status());
+        java.util.Set<String> names = new java.util.HashSet<>();
+        try (ZipInputStream in = new ZipInputStream(new ByteArrayInputStream(response.body))) {
+            ZipEntry entry;
+            while ((entry = in.getNextEntry()) != null) {
+                assertTrue("Duplicate entry", names.add(entry.getName()));
+                if (!entry.isDirectory()) assertEquals(entry.getName().equals("a.txt") ? 'A' : 'B', in.read());
+            }
+        }
+        assertEquals(new java.util.HashSet<>(java.util.Arrays.asList("a.txt", "子目录/", "子目录/a.txt", "子目录/empty/")), names);
+        assertEquals(400, request("POST", "/api/bundle", "base=" + prefix + "&count=1&path0=A", "X-FTPShare: 1\r\n").status());
+        assertEquals(400, request("POST", "/api/bundle", "base=" + prefix + "%2Fa.txt&count=1&path0=A", "X-FTPShare: 1\r\n").status());
+        assertEquals(400, request("POST", "/api/bundle", "base=..&count=1&path0=A", "X-FTPShare: 1\r\n").status());
+    }
+    @Test public void batchDownloadEnforcesAccountRootAndZipSwitch() throws Exception {
+        Files.write(new File(root, "a.txt").toPath(), new byte[]{1});
+        assertEquals(400, request("POST", "/api/bundle", "count=1&path0=..%2Fprivate", "X-FTPShare: 1\r\n").status());
+        assertEquals(400, request("POST", "/api/bundle", "count=0", "X-FTPShare: 1\r\n").status());
+        Response prepared = request("POST", "/api/bundle", "count=1&path0=a.txt", "X-FTPShare: 1\r\n");
+        String ticket = prepared.text().split("\"")[3];
+        userRoot = temporary.newFolder("other-user");
+        Response login = request("POST", "/api/login", loginForm("alice", "secret"), "X-FTPShare: 1\r\n");
+        String cookie = login.header.split("Set-Cookie: ")[1].split(";")[0];
+        assertEquals(404, request("GET", "/api/bundle?ticket=" + ticket, "", "Cookie: " + cookie + "\r\n").status());
+        zip = false;
+        assertEquals(403, request("POST", "/api/bundle", "count=1&path0=a.txt", "X-FTPShare: 1\r\n").status());
+        assertEquals(403, request("GET", "/api/bundle?ticket=" + ticket, "", "").status());
+    }
+    @Test public void listIncludesDirectChildCounts() throws Exception {
+        assertTrue(new File(root, "dir/sub").mkdirs());
+        Files.write(new File(root, "dir/a.txt").toPath(), "a".getBytes(StandardCharsets.UTF_8));
+        Files.write(new File(root, "dir/.ftpshare-upload-temp.tmp").toPath(), "tmp".getBytes(StandardCharsets.UTF_8));
+        assertTrue(new File(root, "empty").mkdirs());
+        Response listing = request("GET", "/api/list", "", "");
+        assertEquals(200, listing.status());
+        String dir = entry(listing.text(), "dir");
+        assertNotNull(dir);
+        assertTrue(dir.contains("\"directory\":true"));
+        assertTrue(dir.contains("\"children\":2"));
+        assertTrue(entry(listing.text(), "empty").contains("\"children\":0"));
+        Response nested = request("GET", "/api/list?path=dir", "", "");
+        assertEquals(200, nested.status());
+        assertTrue(entry(nested.text(), "a.txt").contains("\"directory\":false"));
+        assertTrue(entry(nested.text(), "a.txt").contains("\"children\":0"));
+        assertTrue(entry(nested.text(), "sub").contains("\"children\":0"));
+        assertFalse(nested.text().contains("ftpshare-upload"));
+    }
+    @Test public void listCacheRefreshesOnApiAndExternalChanges() throws Exception {
+        assertTrue(new File(root, "parent").mkdirs());
+        Response initial = request("GET", "/api/list", "", "");
+        assertEquals(200, initial.status());
+        assertTrue(entry(initial.text(), "parent").contains("\"children\":0"));
+        upload = true;
+        assertEquals(200, post("/api/upload?path=parent/new.txt", "x").status());
+        Response afterUpload = request("GET", "/api/list", "", "");
+        assertTrue(entry(afterUpload.text(), "parent").contains("\"children\":1"));
+        Thread.sleep(20);
+        Files.write(new File(root, "ftp.txt").toPath(), "x".getBytes(StandardCharsets.UTF_8));
+        Response afterExternal = request("GET", "/api/list", "", "");
+        assertTrue(afterExternal.text().contains("ftp.txt"));
+        Thread.sleep(20);
+        Files.write(new File(root, "parent/second.txt").toPath(), "x".getBytes(StandardCharsets.UTF_8));
+        Response forced = request("GET", "/api/list?refresh=1", "", "");
+        assertTrue(entry(forced.text(), "parent").contains("\"children\":2"));
+    }
+    @Test public void renameValidatesAndRenames() throws Exception {
+        File folder = new File(root, "folder");
+        assertTrue(folder.mkdirs());
+        Files.write(new File(folder, "old.txt").toPath(), "data".getBytes(StandardCharsets.UTF_8));
+        Files.write(new File(folder, "taken.txt").toPath(), "other".getBytes(StandardCharsets.UTF_8));
+        assertEquals(403, post("/api/rename", "path=" + enc("folder/old.txt") + "&name=new.txt").status());
+        assertTrue(new File(folder, "old.txt").exists());
+        upload = true;
+        assertEquals(403, request("POST", "/api/rename", "path=" + enc("folder/old.txt") + "&name=new.txt", "").status());
+        Response renamed = post("/api/rename", "path=" + enc("folder/old.txt") + "&name=" + enc("new.txt"));
+        assertEquals(200, renamed.status());
+        assertTrue(renamed.text().contains("\"name\":\"new.txt\""));
+        assertFalse(new File(folder, "old.txt").exists());
+        assertTrue(new File(folder, "new.txt").isFile());
+        Response same = post("/api/rename", "path=" + enc("folder/new.txt") + "&name=" + enc("new.txt"));
+        assertEquals(200, same.status());
+        assertTrue(new File(folder, "new.txt").isFile());
+        Response conflict = post("/api/rename", "path=" + enc("folder/new.txt") + "&name=" + enc("taken.txt"));
+        assertEquals(409, conflict.status());
+        assertTrue(conflict.text().contains("\"error\":\"同名项目已存在\""));
+        assertTrue(conflict.text().contains("\"code\":\"conflict\""));
+        assertTrue(new File(folder, "new.txt").exists());
+        assertTrue(new File(folder, "taken.txt").exists());
+        for (String invalid : new String[]{"", ".", "..", "a/b", "a\\b", "bad?name", "bad*name", "bad:name", "bad|name", "bad<name", "bad>name", "line\nbreak", "tab\tx", ".ftpshare-upload-x", repeat('x', 256)}) {
+            assertEquals(invalid, 400, post("/api/rename", "path=" + enc("folder/new.txt") + "&name=" + enc(invalid)).status());
+        }
+        assertEquals(404, post("/api/rename", "path=" + enc("folder/missing.txt") + "&name=x.txt").status());
+        assertEquals(400, post("/api/rename", "path=&name=x.txt").status());
+        assertEquals(400, post("/api/rename", "path=" + enc("../outside") + "&name=x.txt").status());
+        Response dirRename = post("/api/rename", "path=folder&name=renamed");
+        assertEquals(200, dirRename.status());
+        assertTrue(new File(root, "renamed/taken.txt").isFile());
+    }
+    @Test public void deleteRemovesRecursivelyAndRejectsRootAndPermission() throws Exception {
+        assertTrue(new File(root, "trash/sub").mkdirs());
+        Files.write(new File(root, "trash/sub/a.txt").toPath(), "a".getBytes(StandardCharsets.UTF_8));
+        assertTrue(new File(root, "keep").mkdirs());
+        Files.write(new File(root, "keep/b.txt").toPath(), "b".getBytes(StandardCharsets.UTF_8));
+        assertEquals(403, post("/api/delete", "count=1&path0=trash").status());
+        assertTrue(new File(root, "trash").exists());
+        upload = true;
+        assertEquals(400, post("/api/delete", "count=0").status());
+        assertEquals(400, post("/api/delete", "count=1001").status());
+        assertEquals(400, post("/api/delete", "count=1&path0=").status());
+        assertEquals(400, post("/api/delete", "count=1&path0=.").status());
+        assertEquals(400, post("/api/delete", "count=1&path0=" + enc("../outside")).status());
+        assertTrue(new File(root, "trash").exists());
+        Response deleted = post("/api/delete", "count=1&path0=trash");
+        assertEquals(200, deleted.status());
+        assertTrue(deleted.text().contains("\"deleted\":1"));
+        assertFalse(new File(root, "trash").exists());
+        assertTrue(new File(root, "keep/b.txt").isFile());
+        Response partial = post("/api/delete", "count=2&path0=keep&path1=" + enc("missing.txt"));
+        assertEquals(404, partial.status());
+        assertTrue(partial.text().contains("\"error\""));
+        assertFalse(new File(root, "keep").exists());
+        Files.write(new File(root, "x.txt").toPath(), "x".getBytes(StandardCharsets.UTF_8));
+        Files.write(new File(root, "y.txt").toPath(), "y".getBytes(StandardCharsets.UTF_8));
+        Response batch = post("/api/delete", "count=2&path0=x.txt&path1=y.txt");
+        assertEquals(200, batch.status());
+        assertTrue(batch.text().contains("\"deleted\":2"));
+        assertFalse(new File(root, "x.txt").exists());
+        assertFalse(new File(root, "y.txt").exists());
+    }
+    @Test public void copyAndMoveHandleConflictsAndDirectories() throws Exception {
+        assertTrue(new File(root, "src/folder/child").mkdirs());
+        Files.write(new File(root, "src.txt").toPath(), "new".getBytes(StandardCharsets.UTF_8));
+        Files.write(new File(root, "src/folder/inside.txt").toPath(), "inside".getBytes(StandardCharsets.UTF_8));
+        assertTrue(new File(root, "sub").mkdirs());
+        assertTrue(new File(root, "box").mkdirs());
+        assertTrue(new File(root, "box2").mkdirs());
+        assertTrue(new File(root, "other").mkdirs());
+        assertEquals(403, post("/api/copy", "path=src.txt&dest=sub").status());
+        assertEquals(403, post("/api/move", "path=src.txt&dest=sub").status());
+        upload = true;
+        Response copied = post("/api/copy", "path=src.txt&dest=sub");
+        assertEquals(200, copied.status());
+        assertTrue(copied.text().contains("\"path\":\"sub/src.txt\""));
+        assertTrue(copied.text().contains("\"name\":\"src.txt\""));
+        assertEquals("new", read(new File(root, "sub/src.txt")));
+        Response conflict = post("/api/copy", "path=src.txt&dest=sub");
+        assertEquals(409, conflict.status());
+        assertTrue(conflict.text().contains("\"error\":\"目标位置存在同名项目\""));
+        assertTrue(conflict.text().contains("\"code\":\"conflict\""));
+        assertTrue(conflict.text().contains("\"name\":\"src.txt\""));
+        Files.write(new File(root, "sub/src.txt").toPath(), "old".getBytes(StandardCharsets.UTF_8));
+        Response skipped = post("/api/copy", "path=src.txt&dest=sub&conflict=skip");
+        assertEquals(200, skipped.status());
+        assertTrue(skipped.text().contains("\"skipped\":true"));
+        assertEquals("old", read(new File(root, "sub/src.txt")));
+        Response kept = post("/api/copy", "path=src.txt&dest=sub&conflict=keep");
+        assertEquals(200, kept.status());
+        assertTrue(kept.text().contains("\"name\":\"src (1).txt\""));
+        assertTrue(kept.text().contains("\"path\":\"sub/src (1).txt\""));
+        Files.write(new File(root, "src.txt").toPath(), "newer".getBytes(StandardCharsets.UTF_8));
+        Response kept2 = post("/api/copy", "path=src.txt&dest=sub&conflict=keep");
+        assertEquals(200, kept2.status());
+        assertTrue(kept2.text().contains("\"name\":\"src (2).txt\""));
+        Response replaced = post("/api/copy", "path=src.txt&dest=sub&conflict=replace");
+        assertEquals(200, replaced.status());
+        assertEquals("newer", read(new File(root, "sub/src.txt")));
+        Response dirCopy = post("/api/copy", "path=" + enc("src/folder") + "&dest=other");
+        assertEquals(200, dirCopy.status());
+        assertTrue(new File(root, "other/folder/child").isDirectory());
+        assertEquals("inside", read(new File(root, "other/folder/inside.txt")));
+        Response dirKept = post("/api/copy", "path=" + enc("src/folder") + "&dest=other&conflict=keep");
+        assertEquals(200, dirKept.status());
+        assertTrue(dirKept.text().contains("\"name\":\"folder (1)\""));
+        assertTrue(new File(root, "other/folder (1)/inside.txt").isFile());
+        assertEquals(400, post("/api/copy", "path=" + enc("src/folder") + "&dest=" + enc("src/folder/child")).status());
+        assertEquals(400, post("/api/copy", "path=" + enc("src/folder") + "&dest=" + enc("src/folder")).status());
+        assertEquals(400, post("/api/move", "path=" + enc("src/folder") + "&dest=" + enc("src/folder/child")).status());
+        assertEquals(400, post("/api/move", "path=" + enc("src/folder") + "&dest=" + enc("src/folder")).status());
+        Response moved = post("/api/move", "path=src.txt&dest=box");
+        assertEquals(200, moved.status());
+        assertTrue(moved.text().contains("\"path\":\"box/src.txt\""));
+        assertFalse(new File(root, "src.txt").exists());
+        assertEquals("newer", read(new File(root, "box/src.txt")));
+        Response noop = post("/api/move", "path=" + enc("box/src.txt") + "&dest=box&conflict=replace");
+        assertEquals(200, noop.status());
+        assertTrue(noop.text().contains("\"path\":\"box/src.txt\""));
+        assertTrue(new File(root, "box/src.txt").isFile());
+        Files.write(new File(root, "src.txt").toPath(), "same".getBytes(StandardCharsets.UTF_8));
+        assertEquals(409, post("/api/copy", "path=src.txt&dest=").status());
+        Response sameReplace = post("/api/copy", "path=src.txt&dest=&conflict=replace");
+        assertEquals(200, sameReplace.status());
+        assertTrue(sameReplace.text().contains("\"path\":\"src.txt\""));
+        assertEquals("same", read(new File(root, "src.txt")));
+        Response sameKeep = post("/api/copy", "path=src.txt&dest=&conflict=keep");
+        assertEquals(200, sameKeep.status());
+        assertTrue(sameKeep.text().contains("\"name\":\"src (1).txt\""));
+        assertTrue(new File(root, "src (1).txt").isFile());
+        Response sameDirReplace = post("/api/copy", "path=" + enc("src/folder") + "&dest=src&conflict=replace");
+        assertEquals(200, sameDirReplace.status());
+        assertTrue(new File(root, "src/folder/inside.txt").isFile());
+        Files.write(new File(root, "box2/src.txt").toPath(), "target".getBytes(StandardCharsets.UTF_8));
+        assertEquals(409, post("/api/move", "path=" + enc("box/src.txt") + "&dest=box2").status());
+        Response moveSkip = post("/api/move", "path=" + enc("box/src.txt") + "&dest=box2&conflict=skip");
+        assertEquals(200, moveSkip.status());
+        assertTrue(moveSkip.text().contains("\"skipped\":true"));
+        assertTrue(new File(root, "box/src.txt").isFile());
+        Response moveReplace = post("/api/move", "path=" + enc("box/src.txt") + "&dest=box2&conflict=replace");
+        assertEquals(200, moveReplace.status());
+        assertFalse(new File(root, "box/src.txt").exists());
+        assertEquals("newer", read(new File(root, "box2/src.txt")));
+        Response moveDir = post("/api/move", "path=" + enc("src/folder") + "&dest=box");
+        assertEquals(200, moveDir.status());
+        assertTrue(moveDir.text().contains("\"path\":\"box/folder\""));
+        assertFalse(new File(root, "src/folder").exists());
+        assertTrue(new File(root, "box/folder/inside.txt").isFile());
+        Response dirKeepMove = post("/api/move", "path=" + enc("box/folder") + "&dest=other&conflict=keep");
+        assertEquals(200, dirKeepMove.status());
+        assertTrue(dirKeepMove.text().contains("\"name\":\"folder (2)\""));
+        assertTrue(new File(root, "other/folder (2)/inside.txt").isFile());
+        Files.write(new File(root, "check.txt").toPath(), "check".getBytes(StandardCharsets.UTF_8));
+        assertEquals(400, post("/api/copy", "path=check.txt&dest=missing").status());
+        assertEquals(404, post("/api/copy", "path=missing&dest=box").status());
+        assertEquals(400, post("/api/copy", "path=check.txt&dest=box&conflict=weird").status());
+        assertTrue(new File(root, "check.txt").isFile());
+    }
+    @Test public void searchFindsCaseInsensitiveMatchesWithMetadata() throws Exception {
+        Files.write(new File(root, "alpha.txt").toPath(), "a".getBytes(StandardCharsets.UTF_8));
+        assertTrue(new File(root, "docs/deep").mkdirs());
+        Files.write(new File(root, "docs/beta.md").toPath(), "b".getBytes(StandardCharsets.UTF_8));
+        Files.write(new File(root, "docs/deep/ALPHA-2.txt").toPath(), "c".getBytes(StandardCharsets.UTF_8));
+        Files.write(new File(root, ".ftpshare-upload-alpha.tmp").toPath(), "t".getBytes(StandardCharsets.UTF_8));
+        Response response = request("GET", "/api/search?q=alpha", "", "");
+        assertEquals(200, response.status());
+        String text = response.text();
+        assertTrue(text.contains("\"query\":\"alpha\""));
+        assertTrue(text.contains("\"path\":\"alpha.txt\""));
+        assertTrue(text.contains("\"path\":\"docs/deep/ALPHA-2.txt\""));
+        assertFalse(text.contains("ftpshare-upload"));
+        String deep = entry(text, "ALPHA-2.txt");
+        assertNotNull(deep);
+        assertTrue(deep.contains("\"parent\":\"docs/deep\""));
+        assertTrue(deep.contains("\"directory\":false"));
+        assertTrue(deep.contains("\"size\":1"));
+        assertTrue(deep.contains("\"children\":0"));
+        assertTrue(entry(text, "alpha.txt").contains("\"parent\":\"\""));
+        Response dirs = request("GET", "/api/search?q=docs", "", "");
+        String dirEntry = entry(dirs.text(), "docs");
+        assertNotNull(dirEntry);
+        assertTrue(dirEntry.contains("\"directory\":true"));
+        assertTrue(dirEntry.contains("\"children\":2"));
+        assertEquals(1, countOf(request("GET", "/api/search?q=alpha&limit=1", "", "").text(), "\"directory\":"));
+        assertEquals(1, countOf(request("GET", "/api/search?q=alpha&limit=0", "", "").text(), "\"directory\":"));
+        assertEquals(400, request("GET", "/api/search", "", "").status());
+        assertEquals(400, request("GET", "/api/search?q=", "", "").status());
+        anonymous = false;
+        assertEquals(401, request("GET", "/api/search?q=alpha", "", "").status());
+    }
+    @Test public void locationsAddRenameRemoveAndScope() throws Exception {
+        assertTrue(new File(root, "docs/sub").mkdirs());
+        Files.write(new File(root, "docs/note.txt").toPath(), "n".getBytes(StandardCharsets.UTF_8));
+        Response empty = request("GET", "/api/locations", "", "");
+        assertEquals(200, empty.status());
+        assertEquals("{\"locations\":[]}", empty.text());
+        assertEquals(403, post("/api/locations", "action=add&path=docs").status());
+        upload = true;
+        assertEquals(400, post("/api/locations", "action=add&path=").status());
+        assertEquals(400, post("/api/locations", "action=add&path=" + enc("../outside")).status());
+        assertEquals(400, post("/api/locations", "action=add&path=.").status());
+        assertEquals(404, post("/api/locations", "action=add&path=" + enc("docs/note.txt")).status());
+        Response added = post("/api/locations", "action=add&path=docs");
+        assertEquals(200, added.status());
+        assertTrue(added.text().contains("{\"path\":\"docs\",\"remarkName\":\"\"}"));
+        Response slash = post("/api/locations", "action=add&path=" + enc("docs/"));
+        assertEquals(200, slash.status());
+        assertEquals(1, countOf(slash.text(), "\"path\":"));
+        assertTrue(slash.text().contains("\"path\":\"docs\""));
+        Response duplicate = post("/api/locations", "action=add&path=docs");
+        assertEquals(200, duplicate.status());
+        assertEquals(1, countOf(duplicate.text(), "\"path\":"));
+        Response renamed = post("/api/locations", "action=rename&path=docs&remarkName=" + enc("  重要资料  "));
+        assertEquals(200, renamed.status());
+        assertTrue(renamed.text().contains("\"remarkName\":\"重要资料\""));
+        assertEquals(400, post("/api/locations", "action=rename&path=docs&remarkName=" + enc(repeat('x', 81))).status());
+        assertEquals(404, post("/api/locations", "action=rename&path=missing&remarkName=x").status());
+        Response listed = request("GET", "/api/locations", "", "");
+        assertTrue(listed.text().contains("\"path\":\"docs\""));
+        assertTrue(listed.text().contains("\"remarkName\":\"重要资料\""));
+        userRoot = temporary.newFolder("aliceLocations");
+        assertTrue(new File(userRoot, "private").mkdirs());
+        Response login = post("/api/login", loginForm("alice", "secret"));
+        String cookie = login.header.split("Set-Cookie: ")[1].split(";")[0];
+        assertEquals("{\"locations\":[]}", request("GET", "/api/locations", "", "Cookie: " + cookie + "\r\n").text());
+        assertEquals(200, request("POST", "/api/locations", "action=add&path=private", "X-FTPShare: 1\r\nCookie: " + cookie + "\r\n").status());
+        assertTrue(request("GET", "/api/locations", "", "Cookie: " + cookie + "\r\n").text().contains("\"path\":\"private\""));
+        assertFalse(request("GET", "/api/locations", "", "").text().contains("private"));
+        Response removed = post("/api/locations", "action=remove&path=docs");
+        assertEquals(200, removed.status());
+        assertEquals("{\"locations\":[]}", removed.text());
+        assertEquals(200, post("/api/locations", "action=remove&path=docs").status());
+        assertEquals(400, post("/api/locations", "action=unknown&path=docs").status());
+    }
+    @Test public void removedSpeedtestEndpointReturnsNotFound() throws Exception {
+        assertEquals(404, request("GET", "/api/speedtest?bytes=65536", "", "").status());
+        upload = true;
+        assertEquals(404, post("/api/speedtest", "abc").status());
+    }
+    @Test public void fileEndpointServesInlineTypesSafely() throws Exception {
+        Files.write(new File(root, "note.txt").toPath(), "hello".getBytes(StandardCharsets.UTF_8));
+        Files.write(new File(root, "page.html").toPath(), "<script>alert(1)</script>".getBytes(StandardCharsets.UTF_8));
+        Files.write(new File(root, "doc.pdf").toPath(), "%PDF".getBytes(StandardCharsets.UTF_8));
+        Files.write(new File(root, "clip.mp4").toPath(), new byte[]{1, 2});
+        Files.write(new File(root, "song.mp3").toPath(), new byte[]{3, 4});
+        Files.write(new File(root, "blob.bin").toPath(), new byte[]{5});
+        Files.write(new File(root, "空 格.txt").toPath(), "u".getBytes(StandardCharsets.UTF_8));
+        assertTrue(new File(root, "folder").mkdirs());
+        Response text = request("GET", "/api/file?path=note.txt", "", "");
+        assertEquals(200, text.status());
+        assertEquals("hello", text.text());
+        assertTrue(text.header.contains("Content-Type: text/plain; charset=utf-8"));
+        assertTrue(text.header.contains("Content-Disposition: inline; filename*=UTF-8''note.txt"));
+        assertTrue(text.header.contains("Content-Length: 5"));
+        assertTrue(text.header.contains("X-Content-Type-Options: nosniff"));
+        assertTrue(text.header.contains("Content-Security-Policy: default-src 'self'"));
+        Response html = request("GET", "/api/file?path=page.html", "", "");
+        assertEquals(200, html.status());
+        assertTrue(html.header.contains("Content-Type: text/plain; charset=utf-8"));
+        assertFalse(html.header.contains("text/html"));
+        assertEquals("<script>alert(1)</script>", html.text());
+        assertTrue(request("GET", "/api/file?path=doc.pdf", "", "").header.contains("Content-Type: application/pdf"));
+        assertTrue(request("GET", "/api/file?path=clip.mp4", "", "").header.contains("Content-Type: video/mp4"));
+        assertTrue(request("GET", "/api/file?path=song.mp3", "", "").header.contains("Content-Type: audio/mpeg"));
+        Response unknown = request("GET", "/api/file?path=blob.bin", "", "");
+        assertEquals(200, unknown.status());
+        assertTrue(unknown.header.contains("Content-Type: application/octet-stream"));
+        assertTrue(unknown.header.contains("Content-Disposition: attachment; filename*=UTF-8''blob.bin"));
+        Response unicode = request("GET", "/api/file?path=" + enc("空 格.txt"), "", "");
+        assertEquals(200, unicode.status());
+        assertTrue(unicode.header.contains("Content-Disposition: inline; filename*=UTF-8''%E7%A9%BA%20%E6%A0%BC.txt"));
+        assertEquals(404, request("GET", "/api/file?path=folder", "", "").status());
+        assertEquals(404, request("GET", "/api/file?path=missing.txt", "", "").status());
+        assertEquals(400, request("GET", "/api/file?path=" + enc("../private.txt"), "", "").status());
+        anonymous = false;
+        assertEquals(401, request("GET", "/api/file?path=note.txt", "", "").status());
+    }
+    @Test public void thumbnailValidatesPathTypeAndAuth() throws Exception {
+        Files.write(new File(root, "broken.png").toPath(), new byte[]{1, 2, 3});
+        Files.write(new File(root, "clip.mp4").toPath(), new byte[]{1, 2, 3});
+        Files.write(new File(root, "note.txt").toPath(), "x".getBytes(StandardCharsets.UTF_8));
+        assertTrue(new File(root, "folder").mkdirs());
+        assertEquals(404, request("GET", "/api/thumbnail?path=missing.png", "", "").status());
+        assertEquals(404, request("GET", "/api/thumbnail?path=folder", "", "").status());
+        assertEquals(415, request("GET", "/api/thumbnail?path=note.txt", "", "").status());
+        assertEquals(400, request("GET", "/api/thumbnail?path=" + enc("../outside.png"), "", "").status());
+        Response image = request("GET", "/api/thumbnail?path=broken.png&size=64", "", "");
+        assertTrue("status " + image.status(), image.status() == 415 || image.status() == 500);
+        assertTrue(image.header.contains("Content-Type: application/json"));
+        assertTrue(image.text().contains("\"error\""));
+        Response video = request("GET", "/api/thumbnail?path=clip.mp4&size=99999", "", "");
+        assertTrue("status " + video.status(), video.status() == 415 || video.status() == 500);
+        anonymous = false;
+        assertEquals(401, request("GET", "/api/thumbnail?path=broken.png", "", "").status());
+    }
+    @Test public void staticAssetsServeFaviconWithoutAuth() throws Exception {
+        anonymous = false;
+        Response index = request("GET", "/", "", "");
+        assertEquals(200, index.status());
+        assertTrue(index.header.contains("Content-Type: text/html; charset=utf-8"));
+        Response favicon = request("GET", "/favicon.ico", "", "");
+        assertEquals(200, favicon.status());
+        assertTrue(favicon.header.contains("Content-Type: image/x-icon"));
+        assertEquals(4, favicon.body.length);
+    }
+}

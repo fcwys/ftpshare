@@ -25,6 +25,8 @@
     <string name="item_more_settings">More settings</string>
     <string name="item_ftp_addresses">View FTP addresses</string>
     <string name="item_ftp_addresses_att">view all available FTP addresses</string>
+    <string name="item_http_addresses">View HTTP addresses</string>
+    <string name="item_http_addresses_att">View all available HTTP or HTTPS addresses</string>
     <string name="item_account_settings">Account settings</string>
     <string name="item_account_settings_login_mode">current login mode</string>
     <string name="item_account_settings_anonymous_mode">current anonymous mode</string>
@@ -172,12 +174,13 @@
 
     <string name="about_content">
         This is an application of FTP file sharing based on Android platform developed by Apache FTP server framework. \n\n
+        The HTTP service lets you browse, upload, and download shared files in a browser, preview images and videos, and enable HTTPS. HTTP and FTP use separate account settings.\n\n
         If the mobile browser cannot access the FTP protocol link, it is recommended to download and use Chrome.\n\n
         Open source:\n
         https://github.com/ghmxr/ftpshare \n\n
 
         Apache FtpServer Open source license:\n
-        http://www.apache.org/licenses \n\n
+        http://www.apache.org/licenses
 
     </string>
     <string name="storage_access_title">Allow shared file access</string>
@@ -201,4 +204,67 @@
     <string name="account_delete_title">Delete user</string>
     <string name="account_delete_confirm">Delete user “%1$s”?</string>
     <string name="account_delete_failed">Could not delete the user. Please try again.</string>
+    <string name="setting_disconnect_http">Automatically stop HTTP service</string>
+    <string name="setting_disconnect_http_time">Certain period after HTTP started</string>
+    <string name="http_tile_label">HTTP Share</string>
+    <string name="http_tile_storage">Grant file access from the HTTP service page first</string>
+    <string name="http_tile_start_failed">HTTP service could not start. Open the app for details.</string>
+    <string name="item_http_wakelock_att">Keep the CPU awake while the HTTP service is running; may increase battery use</string>
+    <string name="http_service_enable">Enable HTTP service</string>
+    <string name="http_service_starting">HTTP service is starting…</string>
+    <string name="http_service_running">HTTP service is running</string>
+    <string name="http_service_stopped">HTTP service is stopped</string>
+    <string name="http_port">Port</string>
+    <string name="http_allowed_networks">Allowed networks</string>
+    <string name="http_all_networks">All networks</string>
+    <string name="http_default_view">Default list view</string>
+    <string name="http_view_list">List</string>
+    <string name="http_view_grid">Grid</string>
+    <string name="http_thumbnails">Enable media thumbnails</string>
+    <string name="http_thumbnails_summary">Show media thumbnails in file lists; may affect performance</string>
+    <string name="http_https">Use HTTPS</string>
+    <string name="http_https_on">Enabled; encrypted transfer</string>
+    <string name="http_https_off">Disabled</string>
+    <string name="http_https_certificate">HTTPS certificate</string>
+    <string name="http_custom_certificate">Custom certificate</string>
+    <string name="http_self_signed_certificate">Self-signed certificate</string>
+    <string name="http_zip_download">Enable ZIP downloads</string>
+    <string name="http_zip_summary">Supports folders and multiple selected items; may affect performance</string>
+    <string name="http_https_warning">A self-signed certificate is used by default. Your browser will warn that it is untrusted. Continue through the advanced options to access the service. You can also import your own certificate and private key.</string>
+    <string name="http_certificate_menu_self_signed">Use self-signed certificate</string>
+    <string name="http_certificate_menu_import">Import certificate and private key (PEM)</string>
+    <string name="http_importing_certificate">Reading certificate</string>
+    <string name="http_certificate_picker_hint">192.168.0.0/16, 10.0.0.0/8 (leave blank to allow all)</string>
+    <string name="http_port_invalid">Enter a port from 1 to 65535</string>
+    <string name="http_network_invalid">Invalid network range</string>
+    <string name="http_service_start_error">Cannot start HTTP service: %1$s</string>
+    <string name="http_account_stop_before_edit">Stop the HTTP service before editing accounts</string>
+    <string name="http_account_saving">Saving account</string>
+    <string name="http_account_user_unset">Not set</string>
+    <string name="http_account_password_kept">Set (leave blank to keep the current password)</string>
+    <string name="http_account_upload">Allow uploads</string>
+    <string name="http_account_read_download">Read and download are always allowed</string>
+    <string name="http_account_readonly">Read only</string>
+    <string name="http_account_read_upload">Read and upload</string>
+    <string name="http_account_shared_folder_missing">Choose an existing shared folder</string>
+    <string name="http_account_credentials_required">Enter a username and password (username limited to 80 characters)</string>
+    <string name="http_account_name_exists">Username already exists</string>
+    <string name="http_account_save_failed">Could not save</string>
+    <string name="http_account_save_retry">Could not save. Try again.</string>
+    <string name="http_account_save_changes">Save changes to account settings?</string>
+    <string name="http_account_discard_changes">Discard changes</string>
+    <string name="http_address_https">HTTPS addresses</string>
+    <string name="http_address_http">HTTP addresses</string>
+    <string name="http_service_title">HTTP service</string>
+    <string name="http_notification_title">HTTP file sharing</string>
+    <string name="http_notification_starting">Starting on port %1$d</string>
+    <string name="http_port_status">Port %1$d</string>
+    <string name="http_enable">Enable</string>
+    <string name="http_certificate_picker_error">Cannot open the file picker</string>
+    <string name="http_certificate_read_error">Cannot read the file</string>
+    <string name="http_certificate_too_large">Certificate files must not exceed 256KB</string>
+    <string name="http_certificate_reimport">Import the certificate again</string>
+    <string name="http_certificate_pick_key">Select the matching private key file</string>
+    <string name="http_certificate_import_success">Certificate imported</string>
+    <string name="http_certificate_import_error">Import failed. Check the certificate format and matching private key. The key must be unencrypted.</string>
 </resources>

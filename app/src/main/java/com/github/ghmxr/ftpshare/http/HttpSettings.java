@@ -1,0 +1,99 @@
+package com.github.ghmxr.ftpshare.http;
+
+import android.content.Context;
+import android.content.SharedPreferences;
+import android.os.Environment;
+import android.util.Base64;
+import org.json.*;
+import java.io.*;
+import java.security.*;
+import javax.crypto.SecretKeyFactory;
+import javax.crypto.spec.PBEKeySpec;
+
+/** HTTP settings and accounts deliberately use a separate preference file from FTP. */
+public final class HttpSettings implements HttpFileServer.Config {
+    public final SharedPreferences prefs;
+    private final Context context;
+    public HttpSettings(Context context) {
+        this.context = context.getApplicationContext();
+        prefs = context.getSharedPreferences("http_service", Context.MODE_PRIVATE);
+    }
+    public int port() { return prefs.getInt("port", 8080); }
+    public boolean https() { return prefs.getBoolean("https", false); }
+    public String scheme() { return https() ? "https" : "http"; }
+    @Override public boolean thumbnailsEnabled() { return prefs.getBoolean("thumbnails", true); }
+    public javax.net.ssl.SSLContext tlsContext() throws Exception {
+        if (!https()) return null;
+        String certificate = prefs.getString("tls_certificate", ""), key = prefs.getString("tls_key", "");
+        if (!certificate.isEmpty() && !key.isEmpty()) return HttpTls.fromPem(certificate, key);
+        KeyStore store = KeyStore.getInstance("AndroidKeyStore"); store.load(null);
+        // v1 keys did not authorize the raw RSA operations used by Conscrypt TLS.
+        // Keystore authorizations are immutable; migrate the default identity once.
+        String alias = "ftpshare-http-tls-v2";
+        if (!store.containsAlias(alias)) {
+            java.util.Calendar until = java.util.Calendar.getInstance(); until.add(java.util.Calendar.YEAR, 10);
+            KeyPairGenerator generator = KeyPairGenerator.getInstance("RSA", "AndroidKeyStore");
+            generator.initialize(new android.security.keystore.KeyGenParameterSpec.Builder(alias,
+                    android.security.keystore.KeyProperties.PURPOSE_SIGN | android.security.keystore.KeyProperties.PURPOSE_VERIFY
+                            | android.security.keystore.KeyProperties.PURPOSE_DECRYPT)
+                    .setKeySize(2048).setDigests(android.security.keystore.KeyProperties.DIGEST_NONE,
+                            android.security.keystore.KeyProperties.DIGEST_SHA256,
+                            android.security.keystore.KeyProperties.DIGEST_SHA384,
+                            android.security.keystore.KeyProperties.DIGEST_SHA512)
+                    .setSignaturePaddings(android.security.keystore.KeyProperties.SIGNATURE_PADDING_RSA_PKCS1, android.security.keystore.KeyProperties.SIGNATURE_PADDING_RSA_PSS)
+                    .setEncryptionPaddings(android.security.keystore.KeyProperties.ENCRYPTION_PADDING_NONE, android.security.keystore.KeyProperties.ENCRYPTION_PADDING_RSA_PKCS1)
+                    .setCertificateSubject(new javax.security.auth.x500.X500Principal("CN=FTPShare"))
+                    .setCertificateSerialNumber(java.math.BigInteger.ONE)
+                    .setCertificateNotBefore(new java.util.Date(System.currentTimeMillis() - 86400000L))
+                    .setCertificateNotAfter(until.getTime()).build());
+            generator.generateKeyPair();
+        }
+        return HttpTls.context((PrivateKey) store.getKey(alias, null), new java.security.cert.X509Certificate[]{(java.security.cert.X509Certificate) store.getCertificate(alias)});
+    }
+    public String root() { return prefs.getString("root", Environment.getExternalStorageDirectory().getAbsolutePath()); }
+    @Override public String networks() { return prefs.getString("networks", ""); }
+    @Override public boolean zipEnabled() { return prefs.getBoolean("zip", true); }
+    @Override public String defaultView() { return prefs.getString("view", "grid"); }
+    @Override public String locations(String scope) { return prefs.getString("locations:" + scope, "[]"); }
+    @Override public void saveLocations(String scope, String json) { prefs.edit().putString("locations:" + scope, json).apply(); }
+    @Override public HttpFileServer.User anonymous() {
+        return prefs.getBoolean("anonymous", true) ? new HttpFileServer.User("匿名用户", new File(root()), prefs.getBoolean("anonymous_upload", false)) : null;
+    }
+    public JSONArray users() {
+        try { return new JSONArray(prefs.getString("users", "[]")); }
+        catch (JSONException e) { return new JSONArray(); }
+    }
+    @Override public HttpFileServer.User login(String name, String password) {
+        JSONArray users = users();
+        for (int i = 0; i < users.length(); i++) {
+            JSONObject user = users.optJSONObject(i);
+            if (user != null && name.equals(user.optString("name"))) {
+                try {
+                    byte[] actual = derive(password, Base64.decode(user.getString("salt"), Base64.NO_WRAP));
+                    byte[] expected = Base64.decode(user.getString("hash"), Base64.NO_WRAP);
+                    if (MessageDigest.isEqual(actual, expected)) return new HttpFileServer.User(name, new File(user.getString("root")), user.optBoolean("upload"));
+                } catch (Exception ignored) { }
+                return null;
+            }
+        }
+        return null;
+    }
+    public static JSONObject user(String name, String password, String root, boolean upload, boolean enabled, JSONObject previous) throws Exception {
+        JSONObject user = new JSONObject();
+        user.put("name", name).put("root", root).put("upload", upload).put("enabled", enabled);
+        if (password.isEmpty() && previous != null) {
+            user.put("salt", previous.getString("salt")).put("hash", previous.getString("hash"));
+        } else {
+            byte[] salt = new byte[16]; new SecureRandom().nextBytes(salt);
+            user.put("salt", Base64.encodeToString(salt, Base64.NO_WRAP));
+            user.put("hash", Base64.encodeToString(derive(password, salt), Base64.NO_WRAP));
+        }
+        return user;
+    }
+    private static byte[] derive(String password, byte[] salt) throws Exception {
+        PBEKeySpec spec = new PBEKeySpec(password.toCharArray(), salt, 120_000, 256);
+        try { return SecretKeyFactory.getInstance("PBKDF2WithHmacSHA1").generateSecret(spec).getEncoded(); }
+        finally { spec.clearPassword(); }
+    }
+    @Override public InputStream asset(String name) throws IOException { return context.getAssets().open("http/" + name); }
+}

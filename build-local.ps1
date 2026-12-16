@@ -1,23 +1,18 @@
 param(
     [string]$JavaHome = (Join-Path $PSScriptRoot '.buildenv\jdk-17.0.12'),
-    [string[]]$GradleArguments = @('testDebugUnitTest', 'assembleDebug')
+    [string[]]$GradleArguments = @('testDebugUnitTest', 'assembleRelease')
 )
 
 $ErrorActionPreference = 'Stop'
 $gradleVersion = '9.9.4'
 $buildEnvironmentDirectory = Join-Path $PSScriptRoot '.buildenv'
-$gradleZip = Join-Path $buildEnvironmentDirectory "gradle-$gradleVersion-bin.zip"
-$gradleDirectory = $buildEnvironmentDirectory
-$gradleCommand = Join-Path $gradleDirectory "gradle-$gradleVersion\bin\gradle.bat"
+$gradleCommand = Join-Path $buildEnvironmentDirectory "gradle-$gradleVersion\bin\gradle.bat"
 
 if (!(Test-Path -LiteralPath (Join-Path $JavaHome 'bin\java.exe'))) {
     throw "JDK not found at $JavaHome. Supply -JavaHome with your JDK 17 directory."
 }
 if (!(Test-Path -LiteralPath $gradleCommand)) {
-    if (!(Test-Path -LiteralPath $gradleZip)) {
-        throw "Place gradle-$gradleVersion-bin.zip in $buildEnvironmentDirectory."
-    }
-    Expand-Archive -LiteralPath $gradleZip -DestinationPath $gradleDirectory -Force
+    throw "Gradle not found at $gradleCommand. Manually extract Gradle $gradleVersion into $buildEnvironmentDirectory."
 }
 
 $previousJavaHome = $env:JAVA_HOME

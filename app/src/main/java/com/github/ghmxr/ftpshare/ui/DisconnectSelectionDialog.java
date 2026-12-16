@@ -24,19 +24,28 @@ public class DisconnectSelectionDialog extends AlertDialog implements View.OnCli
     private RadioButton ra_none, ra_wifi, ra_ap, ra_time, ra_idle;
     private EditText editText_time, editText_idle;
     private int selection = -1;
+    private final boolean http;
+    private final SharedPreferences preferences;
 
     public DisconnectSelectionDialog(@NonNull Context context) {
+        this(context, false);
+    }
+
+    public DisconnectSelectionDialog(@NonNull Context context, boolean http) {
         super(context);
+        this.http = http;
+        preferences = http ? new com.github.ghmxr.ftpshare.http.HttpSettings(context).prefs : CommonUtils.getSettingSharedPreferences(context);
         View dialogView = LayoutInflater.from(context).inflate(R.layout.layout_dialog_disconnection, null);
         setView(dialogView);
         ra_none = dialogView.findViewById(R.id.dialog_disconnection_none);
         ra_wifi = dialogView.findViewById(R.id.dialog_disconnection_wifi);
         ra_ap = dialogView.findViewById(R.id.dialog_disconnection_ap);
         ra_time = dialogView.findViewById(R.id.dialog_disconnect_time);
+        if (http) ra_time.setText(R.string.setting_disconnect_http_time);
         editText_time = dialogView.findViewById(R.id.dialog_disconnect_time_edit);
         ra_idle = dialogView.findViewById(R.id.dialog_disconnect_idle);
         editText_idle = dialogView.findViewById(R.id.dialog_disconnect_idle_edit);
-        setTitle(context.getResources().getString(R.string.setting_disconnect));
+        setTitle(http ? context.getString(R.string.setting_disconnect_http) : context.getString(R.string.setting_disconnect));
         setButton(AlertDialog.BUTTON_POSITIVE, getContext().getResources().getString(R.string.dialog_button_confirm), (DialogInterface.OnClickListener) null);
         setButton(AlertDialog.BUTTON_NEGATIVE, getContext().getResources().getString(R.string.dialog_button_cancel), new DialogInterface.OnClickListener() {
             @Override
@@ -66,13 +75,13 @@ public class DisconnectSelectionDialog extends AlertDialog implements View.OnCli
     @Override
     public void show() {
         super.show();
-        selection = CommonUtils.getSettingSharedPreferences(getContext()).getInt(Constants.PreferenceConsts.AUTO_STOP, Constants.PreferenceConsts.AUTO_STOP_DEFAULT);
+        selection = preferences.getInt(Constants.PreferenceConsts.AUTO_STOP, Constants.PreferenceConsts.AUTO_STOP_DEFAULT);
         ra_time.setOnClickListener(this);
         ra_idle.setOnClickListener(this);
         ra_ap.setOnClickListener(this);
         ra_wifi.setOnClickListener(this);
         ra_none.setOnClickListener(this);
-        SharedPreferences settings = CommonUtils.getSettingSharedPreferences(getContext());
+        SharedPreferences settings = preferences;
         editText_time.setText(String.valueOf(settings.getInt(Constants.PreferenceConsts.AUTO_STOP_VALUE,
                 Constants.PreferenceConsts.AUTO_STOP_VALUE_DEFAULT)));
         editText_idle.setText(String.valueOf(settings.getInt(Constants.PreferenceConsts.AUTO_STOP_TRANSFER_IDLE_VALUE,
@@ -80,7 +89,7 @@ public class DisconnectSelectionDialog extends AlertDialog implements View.OnCli
         getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                SharedPreferences.Editor editor = CommonUtils.getSettingSharedPreferences(getContext()).edit();
+                SharedPreferences.Editor editor = preferences.edit();
                 if (selection == Constants.PreferenceConsts.AUTO_STOP_TIME_COUNT
                         || selection == Constants.PreferenceConsts.AUTO_STOP_TRANSFER_IDLE) {
                     boolean idle = selection == Constants.PreferenceConsts.AUTO_STOP_TRANSFER_IDLE;
@@ -106,7 +115,8 @@ public class DisconnectSelectionDialog extends AlertDialog implements View.OnCli
                 }
                 editor.putInt(Constants.PreferenceConsts.AUTO_STOP, selection);
                 editor.apply();
-                FtpService.refreshAutoDisconnectSettings();
+                if (http) com.github.ghmxr.ftpshare.services.HttpService.refreshAutoDisconnectSettings();
+                else FtpService.refreshAutoDisconnectSettings();
                 cancel();
                 if (MainActivity.mainActivity != null)
                     MainActivity.mainActivity.refreshDisconnectView();

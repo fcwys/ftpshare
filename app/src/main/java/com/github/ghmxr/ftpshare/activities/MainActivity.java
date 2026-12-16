@@ -5,6 +5,8 @@ import android.content.DialogInterface;
 import android.content.Intent;
 import android.net.Uri;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.view.LayoutInflater;
 import android.view.Menu;
 import android.view.MenuItem;
@@ -42,12 +44,25 @@ public class MainActivity extends BaseActivity implements FtpService.OnFTPServic
     private final MainFragment mainFragment = new MainFragment();
     private final ClientFragment clientFragment = new ClientFragment();
     private final SettingFragment settingFragment = new SettingFragment();
+    private final com.github.ghmxr.ftpshare.fragments.HttpFragment httpFragment = new com.github.ghmxr.ftpshare.fragments.HttpFragment();
     private Menu menu;
     private int current_tab = 0;
     private ViewGroup disconnect_viewgroup;
     private ImageView disconnect_icon;
     private TextView disconnect_tv_value;
     private BottomNavigationView navigation;
+    private boolean activityResumed;
+    private final Handler httpCountdownHandler = new Handler(Looper.getMainLooper());
+    private final Runnable httpCountdownRefresh = new Runnable() {
+        @Override public void run() {
+            if (!activityResumed || current_tab != 3) return;
+            refreshDisconnectView();
+            if (com.github.ghmxr.ftpshare.services.HttpService.running
+                    && !com.github.ghmxr.ftpshare.services.HttpService.isAutoDisconnectIgnored()) {
+                httpCountdownHandler.postDelayed(this, 1000);
+            }
+        }
+    };
 
     public static void killInstanceAndRestart(@NonNull Activity activity) {
         if (mainActivity != null) {
@@ -78,6 +93,9 @@ public class MainActivity extends BaseActivity implements FtpService.OnFTPServic
                 } else if (R.id.navigation_device == item.getItemId()) {
                     setBottomNavAndTab(1);
                     return true;
+                } else if (R.id.navigation_http == item.getItemId()) {
+                    setBottomNavAndTab(3);
+                    return true;
                 } else if (R.id.navigation_settings == item.getItemId()) {
                     setBottomNavAndTab(2);
                     return true;
@@ -94,7 +112,8 @@ public class MainActivity extends BaseActivity implements FtpService.OnFTPServic
         findViewById(R.id.layout_disconnection_cancel).setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                FtpService.disableAutoDisconnectThisTime();
+                if (current_tab == 3) com.github.ghmxr.ftpshare.services.HttpService.disableAutoDisconnectThisTime();
+                else FtpService.disableAutoDisconnectThisTime();
                 setAutoDisconnectViewVisibleWithAnim(false);
                 Toast.makeText(MainActivity.this,
                         getResources().getString(R.string.toast_cancel_auto_disconnect_att), Toast.LENGTH_SHORT).show();
@@ -121,14 +140,40 @@ public class MainActivity extends BaseActivity implements FtpService.OnFTPServic
         } else if (current_tab == 2) {
             this.current_tab = 2;
             onNavigationAccountSelected();
-            navigation.getMenu().getItem(2).setChecked(true);
+            navigation.getMenu().findItem(R.id.navigation_settings).setChecked(true);
+        } else if (current_tab == 3) {
+            this.current_tab = 3;
+            getSupportFragmentManager().beginTransaction().replace(R.id.main_frame, httpFragment).commit();
+            getSupportActionBar().setTitle(R.string.http_service_title);
+            navigation.getMenu().findItem(R.id.navigation_http).setChecked(true);
+            refreshMenuVisibilitiesForCurrentTab();
         }
+        refreshDisconnectView();
+        scheduleHttpCountdownRefresh();
     }
 
     @Override
     protected void onResume() {
         super.onResume();
+        activityResumed = true;
         refreshDisconnectView();
+        scheduleHttpCountdownRefresh();
+    }
+
+    @Override
+    protected void onPause() {
+        activityResumed = false;
+        httpCountdownHandler.removeCallbacks(httpCountdownRefresh);
+        super.onPause();
+    }
+
+    private void scheduleHttpCountdownRefresh() {
+        httpCountdownHandler.removeCallbacks(httpCountdownRefresh);
+        if (activityResumed && current_tab == 3
+                && com.github.ghmxr.ftpshare.services.HttpService.running
+                && !com.github.ghmxr.ftpshare.services.HttpService.isAutoDisconnectIgnored()) {
+            httpCountdownHandler.postDelayed(httpCountdownRefresh, 1000);
+        }
     }
 
     @Override
@@ -184,6 +229,7 @@ public class MainActivity extends BaseActivity implements FtpService.OnFTPServic
 
     @Override
     public void onRemainingSeconds(int seconds) {
+        if (current_tab == 3) return;
         if (disconnect_viewgroup.getVisibility() != View.VISIBLE) {
             disconnect_icon.setImageResource(R.drawable.icon_alarm);
             disconnect_viewgroup.startAnimation(AnimationUtils.loadAnimation(this, R.anim.entry_300));
@@ -194,10 +240,29 @@ public class MainActivity extends BaseActivity implements FtpService.OnFTPServic
 
     @Override
     public void onFTPServiceDestroyed() {
-        setAutoDisconnectViewVisibleWithAnim(false);
+        refreshDisconnectView();
     }
 
     public void refreshDisconnectView() {
+        if (current_tab == 3) {
+            com.github.ghmxr.ftpshare.http.HttpSettings http = new com.github.ghmxr.ftpshare.http.HttpSettings(this);
+            if (!com.github.ghmxr.ftpshare.services.HttpService.running || com.github.ghmxr.ftpshare.services.HttpService.isAutoDisconnectIgnored()) { setAutoDisconnectViewVisibleWithAnim(false); return; }
+            int mode = http.prefs.getInt("auto_stop", Constants.PreferenceConsts.AUTO_STOP_DEFAULT);
+            if (mode == Constants.PreferenceConsts.AUTO_STOP_NONE) { setAutoDisconnectViewVisibleWithAnim(false); return; }
+            setAutoDisconnectViewVisibleWithAnim(true);
+            if (mode == Constants.PreferenceConsts.AUTO_STOP_WIFI_DISCONNECTED) {
+                disconnect_icon.setImageResource(R.drawable.icon_wifi_disconnected);
+                disconnect_tv_value.setText(R.string.setting_disconnect_wifi_disconnected);
+            } else if (mode == Constants.PreferenceConsts.AUTO_STOP_AP_DISCONNECTED) {
+                disconnect_icon.setImageResource(R.drawable.icon_ap_disconnected);
+                disconnect_tv_value.setText(R.string.setting_disconnect_ap_disconnected);
+            } else {
+                int seconds = com.github.ghmxr.ftpshare.services.HttpService.getTimeCounts();
+                disconnect_icon.setImageResource(R.drawable.icon_alarm);
+                disconnect_tv_value.setText(CommonUtils.getDisplayTimeOfSeconds(seconds));
+            }
+            return;
+        }
         if (!FtpService.isFTPServiceRunning() || FtpService.getIsIgnoreAutoCancelThisTime()) {
             disconnect_viewgroup.setVisibility(View.GONE);
             return;
@@ -297,7 +362,7 @@ public class MainActivity extends BaseActivity implements FtpService.OnFTPServic
         } else if (current_tab == 1) {
             menu.getItem(0).setVisible(true);
 
-        } else if (current_tab == 2) {
+        } else if (current_tab == 2 || current_tab == 3) {
             menu.getItem(0).setVisible(false);
         }
     }
@@ -333,8 +398,10 @@ public class MainActivity extends BaseActivity implements FtpService.OnFTPServic
 
     @Override
     protected void onDestroy() {
+        activityResumed = false;
+        httpCountdownHandler.removeCallbacksAndMessages(null);
         super.onDestroy();
-        mainActivity = null;
+        if (mainActivity == this) mainActivity = null;
         FtpService.removeOnFtpServiceStatusChangedListener(this);
     }
 }

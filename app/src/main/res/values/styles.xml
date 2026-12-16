@@ -6,6 +6,20 @@
         <item name="colorPrimary">@color/colorPrimary</item>
         <item name="colorPrimaryDark">@color/colorPrimaryDark</item>
         <item name="colorAccent">@color/colorAccent</item>
+        <item name="listPreferredItemHeight">@dimen/menu_item_min_height</item>
+        <item name="listPreferredItemHeightSmall">@dimen/menu_item_min_height</item>
+    </style>
+    <style name="SettingsRow">
+        <item name="android:minHeight">@dimen/settings_row_min_height</item>
+    </style>
+    <style name="SettingsRowContent">
+        <item name="android:paddingTop">@dimen/settings_row_vertical_padding</item>
+        <item name="android:paddingBottom">@dimen/settings_row_vertical_padding</item>
+    </style>
+    <style name="MenuRow">
+        <item name="android:minHeight">@dimen/menu_item_min_height</item>
+        <item name="android:paddingTop">8dp</item>
+        <item name="android:paddingBottom">8dp</item>
     </style>
     <style name="BottomNavigationLabel" parent="TextAppearance.AppCompat.Caption">
         <item name="android:textSize">12sp</item>

@@ -1,0 +1,56 @@
+package com.github.ghmxr.ftpshare.ui;
+
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.Context;
+import android.graphics.Paint;
+import android.view.LayoutInflater;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.TextView;
+import android.widget.Toast;
+import androidx.annotation.NonNull;
+import androidx.appcompat.app.AlertDialog;
+import androidx.recyclerview.widget.LinearLayoutManager;
+import androidx.recyclerview.widget.RecyclerView;
+import com.github.ghmxr.ftpshare.R;
+import com.github.ghmxr.ftpshare.http.HttpSettings;
+import com.github.ghmxr.ftpshare.utils.NetworkEnvironmentUtil;
+import java.util.ArrayList;
+
+/** Uses the same address row layout and copy interaction as the FTP address dialog. */
+public final class HttpAddressesDialog extends AlertDialog {
+    public HttpAddressesDialog(@NonNull Context context) {
+        super(context);
+        ArrayList<String> addresses = new ArrayList<>();
+        HttpSettings settings = new HttpSettings(context);
+        int port = settings.port();
+        for (String ip : NetworkEnvironmentUtil.getLocalIpAddresses())
+            addresses.add(settings.scheme() + "://" + (ip.contains(":") ? "[" + ip + "]" : ip) + ":" + port + "/");
+        RecyclerView list = new RecyclerView(context);
+        list.setLayoutParams(new ViewGroup.LayoutParams(-1, -2));
+        list.setLayoutManager(new LinearLayoutManager(context));
+        list.setAdapter(new RecyclerView.Adapter<AddressHolder>() {
+            @NonNull @Override public AddressHolder onCreateViewHolder(@NonNull ViewGroup parent, int type) {
+                return new AddressHolder(LayoutInflater.from(context).inflate(R.layout.item_ftp_address, parent, false));
+            }
+            @Override public void onBindViewHolder(@NonNull AddressHolder holder, int position) {
+                holder.text.setText(addresses.get(position));
+                holder.text.getPaint().setFlags(Paint.UNDERLINE_TEXT_FLAG);
+                holder.itemView.setOnClickListener(v -> {
+                    ClipboardManager clipboard = (ClipboardManager) context.getSystemService(Context.CLIPBOARD_SERVICE);
+                    clipboard.setPrimaryClip(ClipData.newPlainText("HTTP", holder.text.getText()));
+                    Toast.makeText(context, R.string.attention_clipboard, Toast.LENGTH_SHORT).show();
+                });
+            }
+            @Override public int getItemCount() { return addresses.size(); }
+        });
+        setTitle(settings.https() ? R.string.http_address_https : R.string.http_address_http);
+        setView(list);
+        setButton(BUTTON_NEGATIVE, context.getString(R.string.dialog_button_cancel), (dialog, which) -> { });
+    }
+    private static final class AddressHolder extends RecyclerView.ViewHolder {
+        final TextView text;
+        AddressHolder(View view) { super(view); text = view.findViewById(R.id.tv_ftp_address); }
+    }
+}

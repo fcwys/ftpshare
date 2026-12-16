@@ -62,6 +62,7 @@ __pycache__/
 /tools/
 /docs/
 /design/
+/UI参考/
 
 # Packaged release artifacts
 /dist/
