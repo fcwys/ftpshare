@@ -65,7 +65,7 @@
             android:name=".activities.FolderSelectorActivity"
             android:label="@string/account_path_dialog_title" />
 
-        <service android:name=".services.HttpService" android:exported="false" android:foregroundServiceType="specialUse">
+        <service android:name=".services.HttpService" android:exported="true" android:foregroundServiceType="specialUse">
             <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="User-enabled HTTP file server for browsing, downloading and uploading shared files until explicitly stopped" />
         </service>

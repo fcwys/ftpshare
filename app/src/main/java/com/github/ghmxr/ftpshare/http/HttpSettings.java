@@ -27,13 +27,14 @@ public final class HttpSettings implements HttpFileServer.Config {
         String certificate = prefs.getString("tls_certificate", ""), key = prefs.getString("tls_key", "");
         if (!certificate.isEmpty() && !key.isEmpty()) return HttpTls.fromPem(certificate, key);
         KeyStore store = KeyStore.getInstance("AndroidKeyStore"); store.load(null);
-        // v1 keys did not authorize the raw RSA operations used by Conscrypt TLS.
-        // Keystore authorizations are immutable; migrate the default identity once.
+        // Each HTTPS service start gets a fresh identity instead of reusing an old certificate.
         String alias = "ftpshare-http-tls-v2";
-        if (!store.containsAlias(alias)) {
-            java.util.Calendar until = java.util.Calendar.getInstance(); until.add(java.util.Calendar.YEAR, 10);
-            KeyPairGenerator generator = KeyPairGenerator.getInstance("RSA", "AndroidKeyStore");
-            generator.initialize(new android.security.keystore.KeyGenParameterSpec.Builder(alias,
+        if (store.containsAlias(alias)) store.deleteEntry(alias);
+        java.util.Calendar until = java.util.Calendar.getInstance();
+        java.util.Date issued = until.getTime();
+        until.add(java.util.Calendar.YEAR, 1);
+        KeyPairGenerator generator = KeyPairGenerator.getInstance("RSA", "AndroidKeyStore");
+        generator.initialize(new android.security.keystore.KeyGenParameterSpec.Builder(alias,
                     android.security.keystore.KeyProperties.PURPOSE_SIGN | android.security.keystore.KeyProperties.PURPOSE_VERIFY
                             | android.security.keystore.KeyProperties.PURPOSE_DECRYPT)
                     .setKeySize(2048).setDigests(android.security.keystore.KeyProperties.DIGEST_NONE,
@@ -43,31 +44,48 @@ public final class HttpSettings implements HttpFileServer.Config {
                     .setSignaturePaddings(android.security.keystore.KeyProperties.SIGNATURE_PADDING_RSA_PKCS1, android.security.keystore.KeyProperties.SIGNATURE_PADDING_RSA_PSS)
                     .setEncryptionPaddings(android.security.keystore.KeyProperties.ENCRYPTION_PADDING_NONE, android.security.keystore.KeyProperties.ENCRYPTION_PADDING_RSA_PKCS1)
                     .setCertificateSubject(new javax.security.auth.x500.X500Principal("CN=FTPShare"))
-                    .setCertificateSerialNumber(java.math.BigInteger.ONE)
-                    .setCertificateNotBefore(new java.util.Date(System.currentTimeMillis() - 86400000L))
+                    .setCertificateSerialNumber(new java.math.BigInteger(159, new SecureRandom()).add(java.math.BigInteger.ONE))
+                    .setCertificateNotBefore(issued)
                     .setCertificateNotAfter(until.getTime()).build());
-            generator.generateKeyPair();
-        }
+        generator.generateKeyPair();
         return HttpTls.context((PrivateKey) store.getKey(alias, null), new java.security.cert.X509Certificate[]{(java.security.cert.X509Certificate) store.getCertificate(alias)});
     }
     public String root() { return prefs.getString("root", Environment.getExternalStorageDirectory().getAbsolutePath()); }
     @Override public String networks() { return prefs.getString("networks", ""); }
     @Override public boolean zipEnabled() { return prefs.getBoolean("zip", true); }
-    @Override public String defaultView() { return prefs.getString("view", "grid"); }
+    @Override public String defaultView() { return prefs.getString("view", "list"); }
     @Override public String locations(String scope) { return prefs.getString("locations:" + scope, "[]"); }
     @Override public void saveLocations(String scope, String json) { prefs.edit().putString("locations:" + scope, json).apply(); }
+    // Keep the existing preference as the mode; login-mode anonymous users live in users.
+    public boolean isAnonymousMode() { return prefs.getBoolean("anonymous", true); }
+    public static boolean isAnonymousUser(JSONObject user) { return user != null && user.optBoolean("anonymous", false); }
+    public static JSONObject anonymousUser(String root, boolean upload) throws JSONException {
+        return new JSONObject().put("anonymous", true).put("name", "anonymous").put("root", root).put("upload", upload);
+    }
+    public boolean hasAnonymousUser() {
+        JSONArray users = users();
+        for (int i = 0; i < users.length(); i++) if (isAnonymousUser(users.optJSONObject(i))) return true;
+        return false;
+    }
     @Override public HttpFileServer.User anonymous() {
-        return prefs.getBoolean("anonymous", true) ? new HttpFileServer.User("匿名用户", new File(root()), prefs.getBoolean("anonymous_upload", false)) : null;
+        if (isAnonymousMode()) return new HttpFileServer.User("匿名用户", new File(root()), prefs.getBoolean("anonymous_upload", false));
+        JSONArray users = users();
+        for (int i = 0; i < users.length(); i++) {
+            JSONObject user = users.optJSONObject(i);
+            if (isAnonymousUser(user)) return new HttpFileServer.User("匿名用户", new File(user.optString("root")), user.optBoolean("upload"));
+        }
+        return null;
     }
     public JSONArray users() {
         try { return new JSONArray(prefs.getString("users", "[]")); }
         catch (JSONException e) { return new JSONArray(); }
     }
     @Override public HttpFileServer.User login(String name, String password) {
+        if (isAnonymousMode()) return null;
         JSONArray users = users();
         for (int i = 0; i < users.length(); i++) {
             JSONObject user = users.optJSONObject(i);
-            if (user != null && name.equals(user.optString("name"))) {
+            if (user != null && !isAnonymousUser(user) && name.equals(user.optString("name"))) {
                 try {
                     byte[] actual = derive(password, Base64.decode(user.getString("salt"), Base64.NO_WRAP));
                     byte[] expected = Base64.decode(user.getString("hash"), Base64.NO_WRAP);

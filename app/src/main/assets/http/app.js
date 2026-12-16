@@ -552,7 +552,7 @@ function updateSearchClear() { $('search-clear').hidden = !$('search').value; }
 function applyListData(path, data) {
   if (path !== current || scope !== data.scope) { selected.clear(); selectionAnchor = null; }
   current = path; entries = Array.isArray(data.files) ? data.files : []; user = data;
-  if (!mode) mode = data.defaultView === 'list' ? 'list' : 'grid';
+  if (!mode) mode = data.defaultView === 'grid' ? 'grid' : 'list';
   applySize(); updateViewButton();
   $('back').disabled = !path;
   $('upload-button').hidden = !data.upload; $('create-button').disabled = !data.upload; $('create-button').title = data.upload ? t('新建文件夹') : t('当前用户没有上传权限');

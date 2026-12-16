@@ -239,6 +239,8 @@
     <string name="http_network_invalid">Invalid network range</string>
     <string name="http_service_start_error">Cannot start HTTP service: %1$s</string>
     <string name="http_account_stop_before_edit">Stop the HTTP service before editing accounts</string>
+    <string name="http_account_login_mode_required">Switch to login mode before adding or editing users</string>
+    <string name="http_account_anonymous_reserved">Use “Add anonymous user” to create an anonymous account</string>
     <string name="http_account_saving">Saving account</string>
     <string name="http_account_user_unset">Not set</string>
     <string name="http_account_password_kept">Set (leave blank to keep the current password)</string>

@@ -28,9 +28,7 @@
 
 HTTP 与 FTP 使用独立账户，可为用户配置共享目录和上传权限；支持匿名访问、网段限制、自动停止及系统快捷开关。网页支持中英文、深浅色主题、搜索、收藏和常用文件操作。
 
-## Build 18 界面调整
-
-Android 设置行统一为最小 64dp，弹出菜单和单选菜单项统一为最小 48dp，长文字可自动增高。FTP / HTTP 地址项位于列表末尾，显示时保留上方分割线，不显示下方分割线。关于页显示 Build 18，并缩小内容与确定按钮之间的空白。
+HTTP 账户设置与 FTP 的模式一致：匿名模式仅启用该模式的匿名用户，不能添加普通用户；登录模式可添加多个普通用户和一个匿名用户，分别设置共享目录及上传权限。切换模式会保留已有账户；登录模式下添加或删除匿名用户不会切换模式。
 
 ## 本地构建与签名
 
@@ -42,16 +40,34 @@ Android 设置行统一为最小 64dp，弹出菜单和单选菜单项统一为�
 
 自有证书签名（PowerShell）：将 `app.keystore` 放入项目根目录，运行 `.\sign-apk.ps1 -KeyAlias 你的别名`。脚本默认编译 Release APK，交互输入密码后执行对齐、签名和验证。密钥密码相同时可加 `-SameKeyPassword`。签名现有 APK 使用 `-ApkPath 路径`，自定义证书使用 `-KeystorePath 路径`，自定义输出使用 `-OutputPath 路径`。默认输出 `app/build/outputs/apk/release/app-release-signed.apk`，已存在时请指定新的输出文件名。签名过程的对齐文件和临时签名文件统一放在 `.buildenv` 中，并在结束时清理。证书和密码无需写入 Gradle 或源码。
 
-关于外部调用FTP服务:
+## 关于外部调用FTP服务:
 
 本应用的FTP服务是对外暴露的，如果希望通过其他应用或者自动化应用例如Tasker来启动本应用的FTP服务，请参考下面的代码和参数：
 
-~~~
+~~~java
 Intent intent=new Intent();
 intent.setComponent(new ComponentName("com.github.ghmxr.ftpshare","com.github.ghmxr.ftpshare.services.FtpService"));
 context.startService(intent);//启动FTP服务
 context.stopService(intent);//停止FTP服务
 ~~~
+
+## 关于外部调用HTTP服务:
+
+其他应用或 Tasker 可以通过显式 Intent 启动、停止 HTTP 服务，方式与上面的 FTP 调用示例一致，服务类改为 `com.github.ghmxr.ftpshare.services.HttpService`，请参考下面的代码和参数：
+
+```java
+Intent intent = new Intent();
+intent.setComponent(new ComponentName("com.github.ghmxr.ftpshare","com.github.ghmxr.ftpshare.services.HttpService"));
+if (android.os.Build.VERSION.SDK_INT >= 26) {
+    context.startForegroundService(intent); // Android 8.0及以上启动HTTP服务
+} else {
+    context.startService(intent); // Android 6.0–7.1启动HTTP服务
+}
+// 停止时单独调用：
+context.stopService(intent);
+```
+
+Tasker：目标类型选择 Service，包名为 `com.github.ghmxr.ftpshare`，类名为 `com.github.ghmxr.ftpshare.services.HttpService`，无需填写 Action 或 Extras。启动仍受 Android 的后台服务启动限制；Android 8.0 及以上应使用前台服务启动方式。
 
 
 *********************
@@ -85,6 +101,8 @@ Open the HTTP service tab and start sharing, then visit the device address in a 
 
 HTTP uses separate accounts with shared folders and upload permissions. Anonymous access, network restrictions, automatic stop, and a Quick Settings tile are available. The web interface supports Chinese and English, themes, search, favorites, and common file operations.
 
+HTTP account modes follow FTP: anonymous mode only enables its own anonymous user and does not allow adding regular users. Login mode supports multiple regular users and one anonymous user, each with a shared folder and upload permission. Switching modes preserves saved accounts; adding or deleting a login-mode anonymous user does not change the mode.
+
 Run `./build-local.ps1` to test and build the Release APK. Use `./sign-apk.ps1` to sign it with `app.keystore` in the project root. Signing temporary files stay in `.buildenv`; keys, local tools, and build outputs are excluded from Git.
 
 About external calls to the FTP service:
@@ -97,6 +115,25 @@ intent.setComponent(new ComponentName("com.github.ghmxr.ftpshare","com.github.gh
 context.startService(intent);//Start the FTP service
 context.stopService(intent);//Stop the FTP service
 ~~~
+
+## External calls to the HTTP service
+
+Other apps or Tasker can start and stop HTTP sharing with an explicit Intent, using the same approach as the FTP example with the service class `com.github.ghmxr.ftpshare.services.HttpService`. The service uses the saved HTTP settings, including the port, accounts, shared folders, and HTTPS option. Configure the app and grant file access first.
+
+```java
+Intent intent = new Intent();
+intent.setComponent(new ComponentName("com.github.ghmxr.ftpshare",
+        "com.github.ghmxr.ftpshare.services.HttpService"));
+if (android.os.Build.VERSION.SDK_INT >= 26) {
+    context.startForegroundService(intent); // Start on Android 8.0 and later
+} else {
+    context.startService(intent); // Start on Android 6.0–7.1
+}
+// Call separately to stop:
+context.stopService(intent);
+```
+
+In Tasker, choose Service as the target, package `com.github.ghmxr.ftpshare`, and class `com.github.ghmxr.ftpshare.services.HttpService`. No action or extras are required. Android background service start restrictions still apply; use foreground service startup on Android 8.0 and later.
 
 *********************
 

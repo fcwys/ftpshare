@@ -19,18 +19,19 @@ public final class HttpAccountActivity extends BaseActivity {
     private HttpSettings settings;
     private JSONObject previous;
     private int index;
-    private boolean anonymous, upload, dirty, saving;
+    private boolean anonymous, anonymousMode, upload, dirty, saving;
     private String name, password = "", root;
     private CheckBox uploadBox;
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
         settings = new HttpSettings(this);
+        anonymousMode = settings.isAnonymousMode();
         anonymous = getIntent().getBooleanExtra("anonymous", false);
         index = getIntent().getIntExtra("index", -1);
         previous = index < 0 ? null : settings.users().optJSONObject(index);
         name = previous == null ? "" : previous.optString("name");
-        root = anonymous || previous == null ? settings.root() : previous.optString("root");
-        upload = anonymous ? settings.prefs.getBoolean("anonymous_upload", false) : previous != null && previous.optBoolean("upload");
+        root = previous == null ? settings.root() : previous.optString("root");
+        upload = anonymous && anonymousMode ? settings.prefs.getBoolean("anonymous_upload", false) : previous != null && previous.optBoolean("upload");
         if (state != null) { name = state.getString("name", name); password = state.getString("password", ""); root = state.getString("root", root); upload = state.getBoolean("upload"); dirty = state.getBoolean("dirty"); }
         setContentView(R.layout.activity_account);
         getSupportActionBar().setDisplayHomeAsUpEnabled(true);
@@ -58,6 +59,10 @@ public final class HttpAccountActivity extends BaseActivity {
         ((TextView) findViewById(R.id.account_path_value)).setText(root);
     }
     private boolean blocked() {
+        if (anonymousMode != settings.isAnonymousMode() || (!anonymous && anonymousMode)) {
+            Snackbar.make(findViewById(android.R.id.content), R.string.http_account_login_mode_required, Snackbar.LENGTH_SHORT).show();
+            return true;
+        }
         if (!HttpService.running && !HttpService.starting && !saving) return false;
         Snackbar.make(findViewById(android.R.id.content), saving ? R.string.http_account_saving : R.string.http_account_stop_before_edit, Snackbar.LENGTH_SHORT).show(); return true;
     }
@@ -74,17 +79,17 @@ public final class HttpAccountActivity extends BaseActivity {
     }
     @Override public boolean onCreateOptionsMenu(Menu menu) {
         getMenuInflater().inflate(R.menu.menu_account, menu);
-        menu.findItem(R.id.action_account_delete).setVisible(anonymous ? settings.anonymous() != null : previous != null); return true;
+        menu.findItem(R.id.action_account_delete).setVisible(!anonymousMode && previous != null); return true;
     }
     @Override public boolean onOptionsItemSelected(MenuItem item) {
         if (item.getItemId() == android.R.id.home) { handleBackNavigation(); return true; }
         if (item.getItemId() == R.id.action_account_save) { save(); return true; }
         if (item.getItemId() == R.id.action_account_delete) {
+            if (anonymousMode || previous == null) return true;
             if (!blocked()) new AlertDialog.Builder(this).setTitle(R.string.account_delete_title).setMessage(getString(R.string.account_delete_confirm, anonymous ? getString(R.string.account_anonymous_label) : name))
                     .setNegativeButton(R.string.dialog_button_cancel, null).setPositiveButton(R.string.dialog_button_confirm, (dialog, which) -> {
                         if (blocked()) return;
-                        if (anonymous) settings.prefs.edit().putBoolean("anonymous", false).apply();
-                        else { JSONArray users = settings.users(); users.remove(index); settings.prefs.edit().putString("users", users.toString()).apply(); }
+                        JSONArray users = settings.users(); users.remove(index); settings.prefs.edit().putString("users", users.toString()).apply();
                         finish();
                     }).show();
             return true;
@@ -94,10 +99,20 @@ public final class HttpAccountActivity extends BaseActivity {
     private void save() {
         if (blocked()) return;
         if (!new File(root).isDirectory()) { toast(getString(R.string.http_account_shared_folder_missing)); return; }
-        if (anonymous) { settings.prefs.edit().putString("root", root).putBoolean("anonymous_upload", upload).putBoolean("anonymous", true).apply(); finish(); return; }
-        if (name.isEmpty() || name.length() > 80 || (previous == null && password.isEmpty())) { toast(getString(R.string.http_account_credentials_required)); return; }
+        if (anonymous && anonymousMode) { settings.prefs.edit().putString("root", root).putBoolean("anonymous_upload", upload).apply(); finish(); return; }
         JSONArray users = settings.users();
-        for (int i = 0; i < users.length(); i++) if (i != index && name.equals(users.optJSONObject(i).optString("name"))) { toast(getString(R.string.http_account_name_exists)); return; }
+        if (anonymous) {
+            for (int i = 0; i < users.length(); i++) if (i != index && HttpSettings.isAnonymousUser(users.optJSONObject(i))) { toast(getString(R.string.http_account_name_exists)); return; }
+            try { saveUser(users, HttpSettings.anonymousUser(root, upload)); }
+            catch (JSONException e) { toast(getString(R.string.http_account_save_failed)); }
+            return;
+        }
+        if (name.isEmpty() || name.length() > 80 || (previous == null && password.isEmpty())) { toast(getString(R.string.http_account_credentials_required)); return; }
+        if (name.equalsIgnoreCase("anonymous")) { toast(getString(R.string.http_account_anonymous_reserved)); return; }
+        for (int i = 0; i < users.length(); i++) {
+            JSONObject user = users.optJSONObject(i);
+            if (i != index && user != null && name.equals(user.optString("name"))) { toast(getString(R.string.http_account_name_exists)); return; }
+        }
         saving = true;
         String nextName = name, secret = password, path = root; boolean nextUpload = upload;
         new Thread(() -> {
@@ -105,12 +120,16 @@ public final class HttpAccountActivity extends BaseActivity {
                 JSONObject user = HttpSettings.user(nextName, secret, path, nextUpload, true, previous);
                 runOnUiThread(() -> {
                     saving = false; if (isFinishing() || isDestroyed() || blocked()) return;
-                    try { if (index < 0) users.put(user); else users.put(index, user); }
-                    catch (JSONException e) { toast(getString(R.string.http_account_save_failed)); return; }
-                    settings.prefs.edit().putString("users", users.toString()).apply(); finish();
+                    try { saveUser(users, user); }
+                    catch (JSONException e) { toast(getString(R.string.http_account_save_failed)); }
                 });
             } catch (Exception e) { runOnUiThread(() -> { saving = false; if (!isFinishing() && !isDestroyed()) toast(getString(R.string.http_account_save_retry)); }); }
         }, "http-password").start();
+    }
+    private void saveUser(JSONArray users, JSONObject user) throws JSONException {
+        if (blocked()) return;
+        if (index < 0) users.put(user); else users.put(index, user);
+        settings.prefs.edit().putString("users", users.toString()).apply(); finish();
     }
     private void toast(String message) { Toast.makeText(this, message, Toast.LENGTH_LONG).show(); }
     @Override public void handleBackNavigation() {

@@ -183,9 +183,14 @@ public final class HttpFileServer implements Closeable {
                 if (!post && !method.equals("GET") && !(method.equals("HEAD") && (path.equals("/api/media") || path.equals("/api/download")))) throw new Failure(405, "方法不支持");
                 if (headers.containsKey("transfer-encoding")) throw new Failure(400, "需要 Content-Length");
                 if (post && !"1".equals(headers.get("x-ftpshare"))) throw new Failure(403, "请求验证失败");
+                // Separate names prevent an old Secure cookie from blocking HTTP logins.
+                boolean secure = connection instanceof javax.net.ssl.SSLSocket;
+                String cookieName = secure ? "ftpshares" : "ftpshare";
+                String cookiePrefix = cookieName + "=";
+                String cookieAttributes = "; Path=/; HttpOnly; SameSite=Strict" + (secure ? "; Secure" : "");
                 String token = "";
                 for (String cookie : headers.getOrDefault("cookie", "").split(";"))
-                    if (cookie.trim().startsWith("ftpshare=")) token = cookie.trim().substring(9);
+                    if (cookie.trim().startsWith(cookiePrefix)) token = cookie.trim().substring(cookiePrefix.length());
                 sessions.entrySet().removeIf(e -> e.getValue().expires < System.currentTimeMillis());
                 if (path.equals("/api/login") && post) {
                     long length = length(headers);
@@ -203,10 +208,10 @@ public final class HttpFileServer implements Closeable {
                     String next = Base64.getUrlEncoder().withoutPadding().encodeToString(random);
                     sessions.remove(token);
                     sessions.put(next, new Session(authenticated));
-                    respond(out, started, 200, "{}", "Set-Cookie: ftpshare=" + next + "; Path=/; HttpOnly; SameSite=Strict" + (connection instanceof javax.net.ssl.SSLSocket ? "; Secure" : "") + "\r\n");
+                    respond(out, started, 200, "{}", "Set-Cookie: " + cookiePrefix + next + cookieAttributes + "\r\n");
                 } else if (path.equals("/api/logout") && post) {
                     sessions.remove(token);
-                    respond(out, started, 200, "{}", "Set-Cookie: ftpshare=; Path=/; Max-Age=0; HttpOnly; SameSite=Strict\r\n");
+                    respond(out, started, 200, "{}", "Set-Cookie: " + cookiePrefix + "; Max-Age=0" + cookieAttributes + "\r\n");
                 } else if (method.equals("GET") && (path.equals("/") || path.equals("/app.js") || path.equals("/style.css") || path.equals("/favicon.ico"))) {
                     String asset = path.equals("/") ? "index.html" : path.substring(1);
                     String type = asset.endsWith(".js") ? "text/javascript; charset=utf-8" : asset.endsWith(".css") ? "text/css; charset=utf-8" : asset.endsWith(".ico") ? "image/x-icon" : "text/html; charset=utf-8";

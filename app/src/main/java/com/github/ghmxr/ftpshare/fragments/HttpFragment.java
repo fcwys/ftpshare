@@ -144,8 +144,8 @@ public final class HttpFragment extends Fragment {
         toggle.setChecked(running || HttpService.starting);
         if (com.github.ghmxr.ftpshare.activities.MainActivity.mainActivity != null) com.github.ghmxr.ftpshare.activities.MainActivity.mainActivity.refreshDisconnectView();
         addressRow.setVisibility(running ? View.VISIBLE : View.GONE);
-        accountSummary.setText(settings.users().length() > 0 || settings.anonymous() == null
-                ? R.string.item_account_settings_login_mode : R.string.item_account_settings_anonymous_mode);
+        accountSummary.setText(settings.isAnonymousMode()
+                ? R.string.item_account_settings_anonymous_mode : R.string.item_account_settings_login_mode);
     }
     private String pendingCertificate;
     private boolean importing;
@@ -191,7 +191,7 @@ public final class HttpFragment extends Fragment {
     }
     private int dp(int value) { return (int) (value * getResources().getDisplayMetrics().density); }
     private void toast(String text) { Toast.makeText(requireContext(), text, Toast.LENGTH_LONG).show(); }
-    @Override public void onResume() { super.onResume(); handler.post(refresh); }
+    @Override public void onResume() { super.onResume(); if (status != null) refreshStatus(); handler.post(refresh); }
     @Override public void onPause() { handler.removeCallbacks(refresh); super.onPause(); }
     @Override public void onDestroyView() { handler.removeCallbacks(refresh); status = null; super.onDestroyView(); }
 }

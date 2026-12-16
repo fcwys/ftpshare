@@ -26,6 +26,9 @@ public class HttpFileServerTest {
     @Before public void start() throws Exception {
         root = temporary.newFolder("share");
         userRoot = root;
+        startServer(null);
+    }
+    private void startServer(javax.net.ssl.SSLContext tls) throws Exception {
         server = new HttpFileServer(0, new HttpFileServer.Config() {
             public String networks() { return networks; }
             public HttpFileServer.User anonymous() { return anonymous ? new HttpFileServer.User("guest", root, upload) : null; }
@@ -36,7 +39,7 @@ public class HttpFileServerTest {
             public InputStream asset(String name) { return new ByteArrayInputStream("page".getBytes(StandardCharsets.UTF_8)); }
             public String locations(String scope) { return locationStore.getOrDefault(scope, "[]"); }
             public void saveLocations(String scope, String json) { locationStore.put(scope, json); }
-        });
+        }, tls);
     }
     @After public void stop() { if (server != null) server.close(); }
     private static class Response {
@@ -49,7 +52,8 @@ public class HttpFileServerTest {
         return request(method, path, body.getBytes(StandardCharsets.UTF_8), extra);
     }
     private Response request(String method, String path, byte[] data, String extra) throws Exception {
-        try (Socket socket = new Socket("127.0.0.1", server.port())) {
+        try (Socket socket = clientTls == null ? new Socket("127.0.0.1", server.port())
+                : clientTls.getSocketFactory().createSocket("127.0.0.1", server.port())) {
             socket.setSoTimeout(5000);
             String header = method + " " + path + " HTTP/1.1\r\nHost: 127.0.0.1:" + server.port()
                     + "\r\nContent-Length: " + data.length + "\r\n" + extra + "\r\n";
@@ -64,6 +68,57 @@ public class HttpFileServerTest {
             Response response = new Response(); response.header = new String(all, 0, split, StandardCharsets.UTF_8);
             response.body = java.util.Arrays.copyOfRange(all, split + 4, all.length); return response;
         }
+    }
+    private javax.net.ssl.SSLContext clientTls;
+    @Test public void protocolSwitchRotatesSessionsWithSeparateCookieNames() throws Exception {
+        anonymous = false;
+        java.security.KeyStore identity = java.security.KeyStore.getInstance("PKCS12");
+        try (InputStream input = getClass().getResourceAsStream("/http-test.p12")) {
+            assertNotNull(input); identity.load(input, "testpass".toCharArray());
+        }
+        javax.net.ssl.SSLContext tls = com.github.ghmxr.ftpshare.http.HttpTls.context(
+                (java.security.PrivateKey) identity.getKey("test", "testpass".toCharArray()),
+                new java.security.cert.X509Certificate[]{(java.security.cert.X509Certificate) identity.getCertificate("test")});
+        clientTls = javax.net.ssl.SSLContext.getInstance("TLS");
+        clientTls.init(null, new javax.net.ssl.TrustManager[]{new javax.net.ssl.X509TrustManager() {
+            public void checkClientTrusted(java.security.cert.X509Certificate[] chain, String type) { }
+            public void checkServerTrusted(java.security.cert.X509Certificate[] chain, String type) { }
+            public java.security.cert.X509Certificate[] getAcceptedIssuers() { return new java.security.cert.X509Certificate[0]; }
+        }}, new java.security.SecureRandom());
+        server.close(); startServer(tls);
+        Response secureLogin = post("/api/login", loginForm("alice", "secret"));
+        assertEquals(200, secureLogin.status());
+        String secureCookie = secureLogin.header.split("Set-Cookie: ")[1].split(";")[0];
+        assertTrue(secureCookie.startsWith("ftpshares="));
+        assertTrue(secureLogin.header.contains("; Secure"));
+        assertEquals(200, request("GET", "/api/list", "", "Cookie: " + secureCookie + "\r\n").status());
+        Response secureLogout = request("POST", "/api/logout", "", "X-FTPShare: 1\r\nCookie: " + secureCookie + "\r\n");
+        assertTrue(secureLogout.header.contains("Set-Cookie: ftpshares=; Max-Age=0"));
+        assertTrue(secureLogout.header.contains("; Secure"));
+        assertEquals(401, request("GET", "/api/list", "", "Cookie: " + secureCookie + "\r\n").status());
+        secureLogin = post("/api/login", loginForm("alice", "secret"));
+        secureCookie = secureLogin.header.split("Set-Cookie: ")[1].split(";")[0];
+        assertEquals(200, request("GET", "/api/list", "", "Cookie: " + secureCookie + "\r\n").status());
+
+        // Keep the old HTTPS cookie as a browser would when moving to HTTP.
+        server.close(); startServer(null); clientTls = null;
+        assertEquals(401, request("GET", "/api/list", "", "Cookie: " + secureCookie + "\r\n").status());
+        Response plainLogin = post("/api/login", loginForm("alice", "secret"));
+        assertEquals(200, plainLogin.status());
+        String plainCookie = plainLogin.header.split("Set-Cookie: ")[1].split(";")[0];
+        assertTrue(plainCookie.startsWith("ftpshare="));
+        assertFalse(plainLogin.header.contains("; Secure"));
+        String cookies = "Cookie: " + plainCookie + "; " + secureCookie + "; ftpshare_http=legacy; ftpshare_https=legacy\r\n";
+        assertEquals(200, request("GET", "/api/list", "", cookies).status());
+        Response nextLogin = request("POST", "/api/login", loginForm("alice", "secret"), "X-FTPShare: 1\r\n" + cookies);
+        String nextCookie = nextLogin.header.split("Set-Cookie: ")[1].split(";")[0];
+        assertNotEquals(plainCookie, nextCookie);
+        assertEquals(401, request("GET", "/api/list", "", "Cookie: " + plainCookie + "\r\n").status());
+        assertEquals(200, request("GET", "/api/list", "", "Cookie: " + nextCookie + "\r\n").status());
+        Response logout = request("POST", "/api/logout", "", "X-FTPShare: 1\r\nCookie: " + nextCookie + "\r\n");
+        assertTrue(logout.header.contains("Set-Cookie: ftpshare=; Max-Age=0"));
+        assertFalse(logout.header.contains("; Secure"));
+        assertEquals(401, request("GET", "/api/list", "", "Cookie: " + nextCookie + "\r\n").status());
     }
     private Response post(String path, String body) throws Exception {
         return request("POST", path, body, "X-FTPShare: 1\r\n");
