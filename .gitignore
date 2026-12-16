@@ -48,6 +48,8 @@ captures/
 *.jks
 *.keystore
 *.p12
+# Public test fixture only; keep real signing identities ignored.
+!/app/src/test/resources/http-test.p12
 *.pfx
 keystore.properties
 signing.properties

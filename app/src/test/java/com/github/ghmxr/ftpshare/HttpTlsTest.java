@@ -14,7 +14,8 @@ public class HttpTlsTest {
     private KeyStore identity() throws Exception {
         KeyStore store = KeyStore.getInstance("PKCS12");
         try (InputStream input = getClass().getResourceAsStream("/http-test.p12")) {
-            assertNotNull(input); store.load(input, "testpass".toCharArray());
+            assertNotNull("Missing test resource /http-test.p12; include it in the Git checkout", input);
+            store.load(input, "testpass".toCharArray());
         }
         return store;
     }
