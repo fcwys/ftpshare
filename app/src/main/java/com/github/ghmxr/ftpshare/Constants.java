@@ -82,12 +82,15 @@ public class Constants {
         public static final int AUTO_STOP_WIFI_DISCONNECTED = 0;
         public static final int AUTO_STOP_AP_DISCONNECTED = 1;
         public static final int AUTO_STOP_TIME_COUNT = 2;
+        public static final int AUTO_STOP_TRANSFER_IDLE = 3;
         public static final int AUTO_STOP_DEFAULT = AUTO_STOP_NONE;
         /**
          * int value
          */
         public static final String AUTO_STOP_VALUE = "auto_stop_value";
         public static final int AUTO_STOP_VALUE_DEFAULT = 600;
+        public static final String AUTO_STOP_TRANSFER_IDLE_VALUE = "auto_stop_transfer_idle_value";
+        public static final int AUTO_STOP_TRANSFER_IDLE_VALUE_DEFAULT = 600;
         /**
          * boolean value
          */

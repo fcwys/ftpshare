@@ -145,6 +145,7 @@
     <string name="setting_disconnect_wifi_disconnected">WiFi断开时</string>
     <string name="setting_disconnect_ap_disconnected">热点关闭时</string>
     <string name="setting_disconnect_time">FTP服务启动后指定时间</string>
+    <string name="setting_disconnect_idle">无数据传输后指定时间</string>
     <string name="setting_night_mode">深色模式</string>
     <string name="setting_night_mode_auto">自动</string>
     <string name="setting_night_mode_enabled">启用</string>

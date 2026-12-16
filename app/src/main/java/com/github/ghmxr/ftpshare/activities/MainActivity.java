@@ -212,6 +212,7 @@ public class MainActivity extends BaseActivity implements FtpService.OnFTPServic
                 disconnect_viewgroup.setVisibility(View.GONE);
             }
             break;
+            case Constants.PreferenceConsts.AUTO_STOP_TRANSFER_IDLE:
             case Constants.PreferenceConsts.AUTO_STOP_TIME_COUNT: {
                 setAutoDisconnectViewVisibleWithAnim(true);
                 disconnect_icon.setImageResource(R.drawable.icon_alarm);

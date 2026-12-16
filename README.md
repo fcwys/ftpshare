@@ -16,7 +16,7 @@
 
 + 内置 FTP 客户端，可添加和管理连接、浏览目录及传输文件；
 
-+ 可以选择在 WiFi 断开、热点关闭或服务启动指定时间后自动停止 FTP 服务；支持保持唤醒，默认开启；
++ 可以选择在 WiFi 断开、热点关闭、服务启动指定时间后或无数据传输达到指定时间后自动停止 FTP 服务；无数据传输超时默认 600 秒，有数据传输时重新计时；支持保持唤醒，默认开启；
 
 + 通知栏显示 FTP 服务运行状态和地址，支持锁屏通知（需系统允许通知及锁屏显示）；
 
@@ -53,7 +53,7 @@ An application of FTP file sharing based on Android platform developed by Apache
 
 + Includes an FTP client for managing connections, browsing directories and transferring files;
 
-+ Can stop the FTP server automatically when Wi-Fi disconnects, the hotspot turns off or a specified time has elapsed since startup. Keep-awake mode is enabled by default;
++ Can stop the FTP server automatically when Wi-Fi disconnects, the hotspot turns off, a specified time has elapsed since startup, or no data has been transferred for a specified time (600 seconds by default, reset by data transfers). Keep-awake mode is enabled by default;
 
 + Shows the FTP service status and address in notifications, including on the lock screen when allowed by system settings;
 

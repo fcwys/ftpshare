@@ -142,6 +142,7 @@
     <string name="setting_disconnect_wifi_disconnected">WiFi disconnected</string>
     <string name="setting_disconnect_ap_disconnected">AP closed</string>
     <string name="setting_disconnect_time">Certain period after FTP started</string>
+    <string name="setting_disconnect_idle">After a period without data transfers</string>
     <string name="setting_night_mode">Dark mode</string>
     <string name="setting_night_mode_auto">Auto</string>
     <string name="setting_night_mode_enabled">Enabled</string>

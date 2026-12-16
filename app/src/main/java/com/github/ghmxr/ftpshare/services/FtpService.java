@@ -19,6 +19,7 @@ import android.os.IBinder;
 import android.os.Looper;
 import android.os.Message;
 import android.os.PowerManager;
+import android.os.SystemClock;
 import android.view.View;
 import android.widget.Toast;
 
@@ -34,6 +35,7 @@ import com.github.ghmxr.ftpshare.activities.MainActivity;
 import com.github.ghmxr.ftpshare.data.AccountItem;
 import com.github.ghmxr.ftpshare.data.AccountPermissions;
 import com.github.ghmxr.ftpshare.ftpclient.AccountPermissionFtplet;
+import com.github.ghmxr.ftpshare.ftpclient.TransferIdleTimeout;
 import com.github.ghmxr.ftpshare.utils.AnonymousPermissions;
 import com.github.ghmxr.ftpshare.fragments.MainFragment;
 import com.github.ghmxr.ftpshare.utils.CommonUtils;
@@ -74,6 +76,22 @@ public class FtpService extends Service implements NetworkStatusMonitor.NetworkS
     private final Handler notificationHandler = new Handler(Looper.getMainLooper());
     private volatile boolean destroyed;
     private FtpServer ownedServer;
+    private final TransferIdleTimeout transferIdleTimeout = new TransferIdleTimeout(SystemClock::elapsedRealtimeNanos);
+    private int transferIdleSeconds;
+    private final Runnable idleStopChecker = new Runnable() {
+        @Override public void run() {
+            if (destroyed || isIgnoreAutoDisconnect) return;
+            countSeconds = transferIdleTimeout.remainingSeconds(transferIdleSeconds);
+            if (countSeconds == 0) {
+                stopSelf();
+                return;
+            }
+            for (OnFTPServiceStatusChangedListener listener : listeners) {
+                listener.onRemainingSeconds(countSeconds);
+            }
+            notificationHandler.postDelayed(this, 500L);
+        }
+    };
 
     /**
      * 如果FTP Service 没有实例将创建实例并启动
@@ -259,6 +277,28 @@ public class FtpService extends Service implements NetworkStatusMonitor.NetworkS
         ftpService.isIgnoreAutoDisconnect = false;
     }
 
+    public static void refreshAutoDisconnectSettings() {
+        if (ftpService == null) return;
+        ftpService.isIgnoreAutoDisconnect = false;
+        ftpService.applyAutoDisconnectSettings();
+    }
+
+    private void applyAutoDisconnectSettings() {
+        setCountSecondsAndStart(0);
+        if (destroyed || isIgnoreAutoDisconnect) return;
+        SharedPreferences settings = CommonUtils.getSettingSharedPreferences(this);
+        int mode = settings.getInt(Constants.PreferenceConsts.AUTO_STOP, Constants.PreferenceConsts.AUTO_STOP_DEFAULT);
+        if (mode == Constants.PreferenceConsts.AUTO_STOP_TIME_COUNT) {
+            setCountSecondsAndStart(settings.getInt(Constants.PreferenceConsts.AUTO_STOP_VALUE,
+                    Constants.PreferenceConsts.AUTO_STOP_VALUE_DEFAULT));
+        } else if (mode == Constants.PreferenceConsts.AUTO_STOP_TRANSFER_IDLE) {
+            transferIdleSeconds = Math.max(1, settings.getInt(Constants.PreferenceConsts.AUTO_STOP_TRANSFER_IDLE_VALUE,
+                    Constants.PreferenceConsts.AUTO_STOP_TRANSFER_IDLE_VALUE_DEFAULT));
+            transferIdleTimeout.reset();
+            idleStopChecker.run();
+        }
+    }
+
     public static boolean getIsIgnoreAutoCancelThisTime() {
         return ftpService != null && ftpService.isIgnoreAutoDisconnect;
     }
@@ -400,6 +440,7 @@ public class FtpService extends Service implements NetworkStatusMonitor.NetworkS
 
         Map<String, org.apache.ftpserver.ftplet.Ftplet> ftplets = new HashMap<>();
         ftplets.put("accountPermissions", new AccountPermissionFtplet(policies));
+        ftplets.put("transferIdleTimeout", transferIdleTimeout);
         factory.setFtplets(ftplets);
 
         ListenerFactory lfactory = new ListenerFactory();
@@ -480,12 +521,7 @@ public class FtpService extends Service implements NetworkStatusMonitor.NetworkS
                         listener.onFTPServiceStarted();
                     }
 
-                    if (getSharedPreferences(Constants.PreferenceConsts.FILE_NAME, Context.MODE_PRIVATE)
-                            .getInt(Constants.PreferenceConsts.AUTO_STOP, Constants.PreferenceConsts.AUTO_STOP_DEFAULT)
-                            == Constants.PreferenceConsts.AUTO_STOP_TIME_COUNT) {
-                        setCountSecondsAndStart(getSharedPreferences(Constants.PreferenceConsts.FILE_NAME, Context.MODE_PRIVATE)
-                                .getInt(Constants.PreferenceConsts.AUTO_STOP_VALUE, Constants.PreferenceConsts.AUTO_STOP_VALUE_DEFAULT));
-                    }
+                    applyAutoDisconnectSettings();
                     makeThisForeground(getResources().getString(R.string.notification_title),
                             CommonUtils.getFTPServiceDisplayAddress(this));
                 }
@@ -576,6 +612,7 @@ public class FtpService extends Service implements NetworkStatusMonitor.NetworkS
 
     private void setCountSecondsAndStart(int seconds) {
         if (seconds < 0) return;
+        notificationHandler.removeCallbacks(idleStopChecker);
         //countHandler.removeCallbacks(stopExecutor);
         if (countDownTimer != null) {
             countDownTimer.cancel();

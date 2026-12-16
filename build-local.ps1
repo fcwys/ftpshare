@@ -1,12 +1,13 @@
 param(
-    [string]$JavaHome = 'C:\Program Files\Java\jdk-17',
+    [string]$JavaHome = (Join-Path $PSScriptRoot '.buildenv\jdk-17.0.12'),
     [string[]]$GradleArguments = @('testDebugUnitTest', 'assembleDebug')
 )
 
 $ErrorActionPreference = 'Stop'
 $gradleVersion = '9.9.4'
-$gradleZip = Join-Path $PSScriptRoot "gradle-$gradleVersion-bin.zip"
-$gradleDirectory = Join-Path $PSScriptRoot '.gradle-local'
+$buildEnvironmentDirectory = Join-Path $PSScriptRoot '.buildenv'
+$gradleZip = Join-Path $buildEnvironmentDirectory "gradle-$gradleVersion-bin.zip"
+$gradleDirectory = $buildEnvironmentDirectory
 $gradleCommand = Join-Path $gradleDirectory "gradle-$gradleVersion\bin\gradle.bat"
 
 if (!(Test-Path -LiteralPath (Join-Path $JavaHome 'bin\java.exe'))) {
@@ -14,7 +15,7 @@ if (!(Test-Path -LiteralPath (Join-Path $JavaHome 'bin\java.exe'))) {
 }
 if (!(Test-Path -LiteralPath $gradleCommand)) {
     if (!(Test-Path -LiteralPath $gradleZip)) {
-        throw "Place gradle-$gradleVersion-bin.zip in the project root."
+        throw "Place gradle-$gradleVersion-bin.zip in $buildEnvironmentDirectory."
     }
     Expand-Archive -LiteralPath $gradleZip -DestinationPath $gradleDirectory -Force
 }
@@ -25,9 +26,10 @@ $previousAndroidUserHome = $env:ANDROID_USER_HOME
 try {
     # These settings affect this process only and are restored after the build.
     $env:JAVA_HOME = $JavaHome
-    $env:GRADLE_USER_HOME = Join-Path $PSScriptRoot '.gradle-user'
-    $env:ANDROID_USER_HOME = Join-Path $PSScriptRoot '.android-sdk\user'
-    & $gradleCommand --project-dir $PSScriptRoot --console=plain @GradleArguments
+    $env:GRADLE_USER_HOME = Join-Path $buildEnvironmentDirectory '.gradle-user'
+    $env:ANDROID_USER_HOME = Join-Path $buildEnvironmentDirectory '.android-sdk\user'
+    $projectCacheDirectory = Join-Path $buildEnvironmentDirectory '.gradle-local'
+    & $gradleCommand --project-dir $PSScriptRoot --project-cache-dir $projectCacheDirectory --console=plain @GradleArguments
     $buildExitCode = $LASTEXITCODE
 } finally {
     $env:JAVA_HOME = $previousJavaHome

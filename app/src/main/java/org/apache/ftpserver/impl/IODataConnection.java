@@ -29,6 +29,7 @@ import java.io.Writer;
 import java.net.Socket;
 import java.nio.charset.Charset;
 import com.github.ghmxr.ftpshare.ftpclient.ServerEncoding;
+import com.github.ghmxr.ftpshare.ftpclient.TransferIdleTimeout;
 import java.util.zip.DeflaterOutputStream;
 import java.util.zip.InflaterInputStream;
 
@@ -187,6 +188,7 @@ public class IODataConnection implements DataConnection {
             }
 
             writer.flush();
+            TransferIdleTimeout.recordTransfer(session, str.getBytes(ServerEncoding.get()).length);
         }
     }
 
@@ -288,6 +290,7 @@ public class IODataConnection implements DataConnection {
                 }
 
                 transferredSize += count;
+                TransferIdleTimeout.recordTransfer(session, count);
 
                 notifyObserver();
             }

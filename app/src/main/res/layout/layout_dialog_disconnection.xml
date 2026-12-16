@@ -58,4 +58,37 @@
             android:layout_weight="1"
             android:text="@string/word_second" />
     </LinearLayout>
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_margin="10dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <RadioButton
+            android:id="@+id/dialog_disconnect_idle"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="2"
+            android:text="@string/setting_disconnect_idle" />
+
+        <EditText
+            android:id="@+id/dialog_disconnect_idle_edit"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginLeft="10dp"
+            android:layout_marginRight="10dp"
+            android:layout_weight="1"
+            android:digits="0123456789"
+            android:hint="@string/hint_disconnect_time"
+            android:inputType="number"
+            android:maxLength="9"
+            android:singleLine="true" />
+
+        <TextView
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="@string/word_second" />
+    </LinearLayout>
 </LinearLayout>

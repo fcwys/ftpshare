@@ -115,6 +115,9 @@ class SettingFragment : androidx.fragment.app.Fragment() {
             Constants.PreferenceConsts.AUTO_STOP_TIME_COUNT -> {
                 value_disconnect = resources.getString(R.string.setting_disconnect_time)
             }
+            Constants.PreferenceConsts.AUTO_STOP_TRANSFER_IDLE -> {
+                value_disconnect = resources.getString(R.string.setting_disconnect_idle)
+            }
             else -> {
             }
         }

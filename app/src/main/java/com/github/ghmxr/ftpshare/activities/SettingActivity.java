@@ -153,6 +153,10 @@ public class SettingActivity extends BaseActivity implements View.OnClickListene
                 value_disconnect = getResources().getString(R.string.setting_disconnect_time);
             }
             break;
+            case Constants.PreferenceConsts.AUTO_STOP_TRANSFER_IDLE: {
+                value_disconnect = getResources().getString(R.string.setting_disconnect_idle);
+            }
+            break;
         }
         tv_disconnect.setText(value_disconnect);
 

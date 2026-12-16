@@ -15,6 +15,7 @@ gen/
 out/
 
 # Gradle files
+/.buildenv/
 .gradle/
 .gradle-user/
 .gradle-local/
