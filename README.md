@@ -73,7 +73,7 @@ ftpshare/
 │       └── user/
 ├── gradle/wrapper/gradle-wrapper.properties
 ├── local.properties              # SDK 路径配置
-├── app.keystore                  # 自备签名证书，自备
+├── app.keystore                  # 自备签名证书
 └── app/build/outputs/apk/         # APK 输出目录
 ```
 
@@ -318,3 +318,4 @@ In Tasker, choose Service as the target, package `com.github.ghmxr.ftpshare`, an
 	<img src="./preview/ftpshare_3.jpg" alt="avator" title="" width="200"/>
 	<img src="./preview/ftpshare_4.jpg" alt="avator" title="" width="200"/>
 </div>
+
