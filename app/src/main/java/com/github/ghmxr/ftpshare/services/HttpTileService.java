@@ -26,10 +26,12 @@ public final class HttpTileService extends TileService {
         Tile tile = getQsTile();
         if (tile == null) return;
         tile.setLabel(getString(R.string.http_tile_label));
-        tile.setState(HttpService.running ? Tile.STATE_ACTIVE : Tile.STATE_INACTIVE);
+        tile.setState(HttpService.starting ? Tile.STATE_UNAVAILABLE
+                : HttpService.running ? Tile.STATE_ACTIVE : Tile.STATE_INACTIVE);
         tile.updateTile();
     }
     @Override public void onStartListening() { super.onStartListening(); listening = this; updateState(); }
+    @Override public void onTileAdded() { super.onTileAdded(); updateState(); }
     @Override public void onStopListening() { if (listening == this) listening = null; super.onStopListening(); }
     @Override public void onDestroy() { if (listening == this) listening = null; super.onDestroy(); }
     @Override public void onClick() {

@@ -824,10 +824,23 @@ $('context-copy').onclick = () => { const files = selectedFiles(); if (files.len
 $('context-cut').onclick = () => { const files = selectedFiles(); if (files.length) setClipboard('cut', files); };
 $('context-delete').onclick = () => { const files = selectedFiles(); if (files.length) requestDelete(files); };
 $('context-favorite').onclick = () => { if (contextFile) toggleFavorite(fullPath(contextFile)); };
-$('blank-view').onclick = event => {
-  event.stopPropagation(); const sub = $('blank-view-menu'); const show = sub.hidden; sub.hidden = !show; $('blank-view').setAttribute('aria-expanded', String(show));
-  if (show) { const menu = $('blank-menu'); const srect = sub.getBoundingClientRect(); const mrect = menu.getBoundingClientRect(); sub.classList.toggle('flip-left', mrect.right + srect.width + 4 > innerWidth - 8); const overflow = srect.bottom - (innerHeight - 8); if (overflow > 0) { const currentTop = parseFloat(getComputedStyle(sub).top) || 0; sub.style.top = Math.max(-mrect.height + srect.height, currentTop - overflow) + 'px'; } }
-};
+function showBlankViewMenu() {
+  const sub = $('blank-view-menu'); const show = !$('blank-menu').hidden; sub.hidden = !show; $('blank-view').setAttribute('aria-expanded', String(show));
+  if (show) {
+    const menu = $('blank-menu'); const triggerRect = $('blank-view').getBoundingClientRect(); const mrect = menu.getBoundingClientRect(); const srect = sub.getBoundingClientRect();
+    sub.classList.toggle('flip-left', mrect.right + srect.width + 4 > innerWidth - 8);
+    const desiredTop = triggerRect.top - mrect.top;
+    const minTop = 8 - mrect.top; const maxTop = innerHeight - 8 - mrect.top - srect.height;
+    sub.style.top = Math.round(Math.max(minTop, Math.min(desiredTop, maxTop))) + 'px';
+  }
+}
+$('blank-view').onmouseenter = showBlankViewMenu;
+$('blank-view').onclick = event => { event.stopPropagation(); showBlankViewMenu(); };
+for (const button of $$('#blank-menu > button:not(#blank-view)')) {
+  button.addEventListener('mouseenter', () => {
+    $('blank-view-menu').hidden = true; $('blank-view').setAttribute('aria-expanded', 'false');
+  });
+}
 
 /* 文件夹/面包屑/侧栏空白区右键 */
 document.querySelector('main').addEventListener('contextmenu', event => {

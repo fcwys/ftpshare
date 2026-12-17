@@ -103,6 +103,7 @@ public final class HttpService extends Service implements com.github.ghmxr.ftpsh
                     .addAction(R.drawable.ic_stop, getString(R.string.word_stop), stop).build();
             ServiceCompat.startForeground(this, 30, notification, Build.VERSION.SDK_INT >= 34 ? android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE : 0);
             starting = true; error = null;
+            if (Build.VERSION.SDK_INT >= 24) HttpTileService.refresh(this);
             new Thread(() -> {
                 HttpFileServer opened = null;
                 try {
