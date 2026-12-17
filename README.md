@@ -284,7 +284,7 @@ About external calls to the FTP service:
 The FTP service of this application is exposed to outside. If you want to start the FTP service of this application through other applications or automation applications such as Tasker, please refer to the following codes and parameters:
 
 ~~~
-Intent intent=new Intent();
+![ftpshare_1](preview/ftpshare_1.jpg)Intent intent=new Intent();
 intent.setComponent(new ComponentName("com.github.ghmxr.ftpshare","com.github.ghmxr.ftpshare.services.FtpService"));
 context.startService(intent);//Start the FTP service
 context.stopService(intent);//Stop the FTP service
@@ -310,10 +310,11 @@ context.stopService(intent);
 In Tasker, choose Service as the target, package `com.github.ghmxr.ftpshare`, and class `com.github.ghmxr.ftpshare.services.HttpService`. No action or extras are required. Android background service start restrictions still apply; use foreground service startup on Android 8.0 and later.
 
 *********************
+界面预览：
 
 <div align="center">
-    <img src="./preview/ftpshare_1.png" alt="avator" title="" width="200"/>
-	<img src="./preview/ftpshare_2.png" alt="avator" title="" width="200"/>
-	<img src="./preview/ftpshare_3.png" alt="avator" title="" width="200"/>
-	<img src="./preview/ftpshare_4.png" alt="avator" title="" width="200"/>
+    <img src="./preview/ftpshare_1.jpg" alt="avator" title="" width="200"/>
+	<img src="./preview/ftpshare_2.jpg" alt="avator" title="" width="200"/>
+	<img src="./preview/ftpshare_3.jpg" alt="avator" title="" width="200"/>
+	<img src="./preview/ftpshare_4.jpg" alt="avator" title="" width="200"/>
 </div>
