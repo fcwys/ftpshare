@@ -2,23 +2,26 @@
 .SYNOPSIS
 Build, align and sign an APK with your own app.keystore.
 .EXAMPLE
-  .\sign-apk.ps1 -KeyAlias myalias
+  .\scripts\sign-apk.ps1 -KeyAlias myalias
 .EXAMPLE
-  .\sign-apk.ps1 -ApkPath .\app\build\outputs\apk\release\app-release-unsigned.apk -KeyAlias myalias
+  .\scripts\sign-apk.ps1 -ApkPath .\app\build\outputs\apk\release\app-release-unsigned.apk -KeyAlias myalias
 #>
 [CmdletBinding()]
 param(
-    [string]$KeystorePath = (Join-Path $PSScriptRoot 'app.keystore'),
+    [string]$KeystorePath,
     [string]$KeyAlias,
     [string]$ApkPath,
     [string]$OutputPath,
-    [string]$JavaHome = (Join-Path $PSScriptRoot '.buildenv\jdk-17.0.12'),
-    [string]$AndroidSdk = (Join-Path $PSScriptRoot '.buildenv\.android-sdk'),
+    [string]$JavaHome,
+    [string]$AndroidSdk,
     [switch]$SameKeyPassword
 )
 
 $ErrorActionPreference = 'Stop'
-$projectDirectory = $PSScriptRoot
+$projectDirectory = Split-Path -Parent $PSScriptRoot
+if ([string]::IsNullOrWhiteSpace($KeystorePath)) { $KeystorePath = Join-Path $projectDirectory 'app.keystore' }
+if ([string]::IsNullOrWhiteSpace($JavaHome)) { $JavaHome = Join-Path $projectDirectory '.buildenv\jdk-17.0.12' }
+if ([string]::IsNullOrWhiteSpace($AndroidSdk)) { $AndroidSdk = Join-Path $projectDirectory '.buildenv\.android-sdk' }
 $signingTemporaryDirectory = Join-Path $projectDirectory '.buildenv'
 $previousJavaHome = $env:JAVA_HOME
 $previousPath = $env:Path
@@ -55,7 +58,7 @@ try {
 
     if ([string]::IsNullOrWhiteSpace($ApkPath)) {
         Write-Host 'Building unsigned release APK...'
-        & (Join-Path $projectDirectory 'build-local.ps1') -JavaHome $JavaHome -GradleArguments @('assembleRelease', '-Pkotlin.compiler.execution.strategy=in-process')
+        & (Join-Path $PSScriptRoot 'build-local.ps1') -JavaHome $JavaHome -GradleArguments @('assembleRelease', '-Pkotlin.compiler.execution.strategy=in-process')
         if ($LASTEXITCODE -ne 0) { throw "Release build failed (exit $LASTEXITCODE)." }
         $ApkPath = Join-Path $projectDirectory 'app\build\outputs\apk\release\app-release-unsigned.apk'
     }

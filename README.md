@@ -30,13 +30,176 @@ HTTP 与 FTP 使用独立账户，可为用户配置共享目录和上传权限�
 
 HTTP 账户设置与 FTP 的模式一致：匿名模式仅启用该模式的匿名用户，不能添加普通用户；登录模式可添加多个普通用户和一个匿名用户，分别设置共享目录及上传权限。切换模式会保留已有账户；登录模式下添加或删除匿名用户不会切换模式。
 
-## 本地构建与签名
+## 本地构建
 
-需要 JDK 17、Android SDK 36 和 Gradle 9.9.4。本地脚本默认使用 `.buildenv/jdk-17.0.12`、`.buildenv/gradle-9.9.4`，SDK 路径配置在未跟踪的 `local.properties` 中。
+### 构建环境准备
 
-运行 `./build-local.ps1` 默认执行单元测试并生成 Release APK（不生成 Debug APK）；仅生成安装包可运行 `./build-local.ps1 -GradleArguments assembleRelease`。未签名安装包输出到 `app/build/outputs/apk/release/app-release-unsigned.apk`，安装前需使用自己的证书签名。
+所有脚本统一放在项目根目录的 `scripts/` 中。以下命令均在项目根目录运行；Windows x64 使用 PowerShell 5.1 或更高版本，Linux x64（glibc）、macOS Intel / Apple Silicon 使用 Bash。Shell 环境准备脚本还需要 Python 3.9 或更高版本；Windows 请使用 `.ps1`，无需安装 Bash 或 Python。
 
-自有证书签名（PowerShell）：将 `app.keystore` 放入项目根目录，运行 `.\sign-apk.ps1 -KeyAlias 你的别名`。脚本默认编译 Release APK，交互输入密码后执行对齐、签名和验证。密钥密码相同时可加 `-SameKeyPassword`。签名现有 APK 使用 `-ApkPath 路径`，自定义证书使用 `-KeystorePath 路径`，自定义输出使用 `-OutputPath 路径`。默认输出 `app/build/outputs/apk/release/app-release-signed.apk`，已存在时请指定新的输出文件名。签名过程的对齐文件和临时签名文件统一放在 `.buildenv` 中，并在结束时清理。证书和密码无需写入 Gradle 或源码。
+| 组件 | 版本及用途 | 项目内路径 | 官方下载入口 |
+| --- | --- | --- | --- |
+| JDK | 17.0.12；编译及签名，自动安装使用 Eclipse Temurin 17.0.12+7 | `.buildenv/jdk-17.0.12/` | [Eclipse Temurin](https://adoptium.net/temurin/releases/?version=17) |
+| Gradle | 当前为 9.9.4；准备脚本读取 Wrapper 中的版本及校验值 | `.buildenv/gradle-9.9.4/` | [Gradle distributions](https://services.gradle.org/distributions/) |
+| Android Command-line Tools | 19.0；提供独立的 SDK Manager | `.buildenv/.android-sdk/cmdline-tools/19.0/` | [Android 命令行工具](https://developer.android.com/studio#command-tools)；固定版本由脚本从官方仓库索引解析 |
+| Android SDK Platform | API 36；准备脚本读取 `app/build.gradle` 的 `compileSdk` | `.buildenv/.android-sdk/platforms/android-36/` | [SDK Manager](https://developer.android.com/tools/sdkmanager) 中的 `platforms;android-36` |
+| Android Build Tools | 36.0.0；APK 打包、对齐及签名 | `.buildenv/.android-sdk/build-tools/36.0.0/` | SDK Manager 中的 `build-tools;36.0.0` |
+| Android Platform Tools | 由 SDK Manager 安装；包含真机调试用的 `adb` | `.buildenv/.android-sdk/platform-tools/` | [Platform Tools](https://developer.android.com/tools/releases/platform-tools) |
+
+首次运行需要联网访问 Adoptium / GitHub、Gradle 和 Google 下载服务；首次构建还会从项目配置的 Google Maven、Maven Central 等仓库下载依赖。无需预先安装 Android Studio、全局 Gradle 或 Maven。
+
+### 脚本与目录结构
+
+```text
+ftpshare/
+├── scripts/
+│   ├── preEnvs.ps1                # Windows：下载并配置环境
+│   ├── preEnvs.sh                 # Linux / macOS：下载并配置环境
+│   ├── build-local.ps1            # Windows：测试及构建
+│   ├── build-local.sh             # Linux / macOS：测试及构建
+│   ├── sign-apk.ps1               # Windows：对齐、签名及验证
+│   └── sign-apk.sh                # Linux / macOS：对齐、签名及验证
+├── .buildenv/                     # 本地工具、缓存及签名临时文件
+│   ├── jdk-17.0.12/
+│   ├── gradle-9.9.4/
+│   ├── downloads/                 # 通过校验的安装包缓存
+│   ├── .gradle-user/              # Gradle 依赖及用户缓存
+│   ├── .gradle-local/             # 项目 Gradle 缓存
+│   └── .android-sdk/
+│       ├── cmdline-tools/19.0/
+│       ├── platforms/android-36/
+│       ├── build-tools/36.0.0/
+│       ├── platform-tools/
+│       ├── licenses/
+│       └── user/
+├── gradle/wrapper/gradle-wrapper.properties
+├── local.properties              # SDK 路径配置
+├── app.keystore                  # 自备签名证书，自备
+└── app/build/outputs/apk/         # APK 输出目录
+```
+
+| 脚本 | 作用 | 默认行为 |
+| --- | --- | --- |
+| `scripts/preEnvs.ps1` / `scripts/preEnvs.sh` | 准备编译环境 | 下载缺少的工具、校验压缩包、安装 SDK 组件、配置相对 SDK 路径；交互确认 SDK 许可 |
+| `scripts/build-local.ps1` / `scripts/build-local.sh` | 本地构建 | 执行 `testDebugUnitTest`、`assembleDebug`、`assembleRelease` |
+| `scripts/sign-apk.ps1` / `scripts/sign-apk.sh` | 自有证书签名 | 先构建 Release APK，再对齐、签名及验证；指定现有 APK 时跳过构建 |
+
+`.buildenv/`、APK 和签名证书已在 `.gitignore` 中排除。`local.properties` 只配置 SDK 路径，不要写入证书或密码。脚本仅为自身及子进程设置环境变量，不修改系统环境变量。
+
+### 1. 下载并配置环境
+
+Windows PowerShell：
+
+```powershell
+.\scripts\preEnvs.ps1
+```
+
+Linux / macOS：
+
+```bash
+bash scripts/preEnvs.sh
+```
+
+按提示阅读并接受 Android SDK 许可。已经阅读并同意许可时，可分别使用 `-AcceptLicenses` 或 `--accept-licenses` 自动接受。未接受所需许可时脚本停止，不会报告环境准备成功。
+
+准备脚本可重复运行：复用已安装工具和校验通过的下载缓存，下载失败会重试；已有工具目录不完整时会提示将其移开后重新运行。环境准备完成后，脚本在根目录 `local.properties` 中添加或替换以下配置，保留其他配置项：
+
+```properties
+sdk.dir=.buildenv/.android-sdk
+```
+
+手动准备环境时，按上面的目录结构放置对应系统的工具，确保 SDK 的 `android.jar`、`aapt2`、`apksigner` 和 `zipalign` 直接位于对应版本目录中，避免多套一层解压目录。SDK 许可仍需通过 SDK Manager 接受。macOS 手动解压的 JDK 若保留 `Contents/Home` 结构，构建及签名时需指定该 Java Home。
+
+### 2. 执行测试并构建 Debug / Release
+
+Windows PowerShell：
+
+```powershell
+.\scripts\build-local.ps1
+
+# 仅构建 Release，不执行单元测试
+.\scripts\build-local.ps1 -GradleArguments assembleRelease
+
+# 仅构建 Debug；多个任务使用数组传入
+.\scripts\build-local.ps1 -GradleArguments @('testDebugUnitTest', 'assembleDebug')
+
+# 使用已有 JDK 17
+.\scripts\build-local.ps1 -JavaHome 'C:\Program Files\Java\jdk-17'
+```
+
+Linux / macOS：
+
+```bash
+bash scripts/build-local.sh
+
+# 自定义任务直接作为位置参数传入
+bash scripts/build-local.sh assembleRelease
+bash scripts/build-local.sh testDebugUnitTest assembleDebug
+
+# 使用已有 JDK 17；路径含空格时保留引号
+FTPSHARE_JAVA_HOME='/path/to/jdk-17' bash scripts/build-local.sh
+```
+
+不传任务时同时生成 Debug 和 Release 包；传入自定义任务时替换默认任务列表。Gradle 选项也通过同一方式传入，例如 PowerShell 使用 `-GradleArguments @('assembleDebug', '--offline')`，Bash 使用 `bash scripts/build-local.sh assembleDebug --offline`。离线构建要求依赖已缓存。
+
+准备脚本的 Gradle 版本来自 Wrapper；构建脚本当前固定使用 `.buildenv/gradle-9.9.4`。以后升级 Gradle 时，需同步更新 Wrapper、两套构建脚本和本节说明。
+
+### 3. 使用自有证书签名 Release
+
+将自己的 `app.keystore` 放在项目根目录，使用其中的密钥别名。签名脚本不会生成证书，密码在运行时交互输入。
+
+Windows PowerShell：
+
+```powershell
+# 构建 Release 后签名；myalias 替换为实际密钥别名
+.\scripts\sign-apk.ps1 -KeyAlias myalias
+
+# 签名现有 APK，不重新构建
+.\scripts\sign-apk.ps1 -KeyAlias myalias -ApkPath .\app\build\outputs\apk\release\app-release-unsigned.apk
+
+# 自定义证书和输出；密钥密码与证书密码一致
+.\scripts\sign-apk.ps1 -KeyAlias myalias -KeystorePath 'D:\keys\release.keystore' -OutputPath .\app\build\outputs\apk\release\FTPShare.apk -SameKeyPassword
+```
+
+Linux / macOS：
+
+```bash
+bash scripts/sign-apk.sh --key-alias myalias
+bash scripts/sign-apk.sh --key-alias myalias --apk-path app/build/outputs/apk/release/app-release-unsigned.apk
+bash scripts/sign-apk.sh --key-alias myalias --keystore-path '/path/to/release.keystore' --output-path app/build/outputs/apk/release/FTPShare.apk --same-key-password
+```
+
+| 用途 | PowerShell 参数 | Bash 参数 |
+| --- | --- | --- |
+| 指定密钥别名；不传则交互询问 | `-KeyAlias` | `--key-alias` |
+| 指定证书；默认根目录 `app.keystore` | `-KeystorePath` | `--keystore-path` |
+| 签名现有 APK，跳过构建 | `-ApkPath` | `--apk-path` |
+| 指定输出；父目录必须已存在 | `-OutputPath` | `--output-path` |
+| 指定 JDK 17 | `-JavaHome` | `--java-home` |
+| 指定用于签名的 SDK；不更改构建的 SDK 配置 | `-AndroidSdk` | `--android-sdk` |
+| 密钥密码与证书密码相同，只输入一次 | `-SameKeyPassword` | `--same-key-password` |
+
+省略输出路径时，在输入 APK 同目录生成 `*-signed.apk`，并移除原文件名末尾的 `-unsigned`。默认 Release 输出为 `app-release-signed.apk`。输出文件已存在时会停止，请指定新文件名。签名临时文件在 `.buildenv` 中创建并在脚本结束时清理；正式签名证书应自行备份。
+
+### 构建产物
+
+| 路径 | 说明 |
+| --- | --- |
+| `app/build/outputs/apk/debug/app-debug.apk` | Debug 包，使用调试证书签名，可用于开发安装 |
+| `app/build/outputs/apk/release/app-release-unsigned.apk` | Release 未签名包，构建脚本生成，签名后安装 |
+| `app/build/outputs/apk/release/app-release-signed.apk` | Release 已签名包，签名脚本默认输出 |
+
+Debug 和自有证书签名的 Release 使用不同签名，不能直接相互覆盖安装；切换时可能需要先卸载旧应用，卸载会清除应用数据。
+
+### 常见问题
+
+| 现象 | 处理方式 |
+| --- | --- |
+| 找不到 JDK / Gradle | 先运行对应平台的 `preEnvs`；检查 `.buildenv` 目录，已有 JDK 可通过构建脚本参数指定 |
+| `SDK location not found` | 检查根目录 `local.properties` 的 `sdk.dir`，或重新运行 `preEnvs` |
+| SDK 许可未接受 | 重新运行 `preEnvs`，按提示阅读并接受许可 |
+| 下载失败 / 依赖无法解析 | 检查到上述官方服务及 Maven 仓库的网络连接，恢复网络后重试；首次构建不要使用 `--offline` |
+| PowerShell 提示禁止运行脚本 | 在允许执行本地脚本的终端中运行；遵循设备已有的执行策略管理要求 |
+| 签名输出已存在 | 使用 `-OutputPath` / `--output-path` 指定尚不存在的文件名 |
 
 ## 关于外部调用FTP服务:
 
@@ -101,7 +264,20 @@ HTTP uses separate accounts with shared folders and upload permissions. Anonymou
 
 HTTP account modes follow FTP: anonymous mode only enables its own anonymous user and does not allow adding regular users. Login mode supports multiple regular users and one anonymous user, each with a shared folder and upload permission. Switching modes preserves saved accounts; adding or deleting a login-mode anonymous user does not change the mode.
 
-Run `./build-local.ps1` to test and build the Release APK. Use `./sign-apk.ps1` to sign it with `app.keystore` in the project root. Signing temporary files stay in `.buildenv`; keys, local tools, and build outputs are excluded from Git.
+## Local build
+
+Run commands from the project root. Scripts live in `scripts/`. Windows x64 requires PowerShell 5.1 or later. Linux x64 (glibc) and macOS Intel / Apple Silicon use Bash; environment preparation also requires Python 3.9 or later.
+
+| Step | Windows PowerShell | Linux / macOS Bash |
+| --- | --- | --- |
+| Prepare tools and SDK | `.\scripts\preEnvs.ps1` | `bash scripts/preEnvs.sh` |
+| Test and build Debug + Release | `.\scripts\build-local.ps1` | `bash scripts/build-local.sh` |
+| Build Release only | `.\scripts\build-local.ps1 -GradleArguments assembleRelease` | `bash scripts/build-local.sh assembleRelease` |
+| Build and sign Release | `.\scripts\sign-apk.ps1 -KeyAlias myalias` | `bash scripts/sign-apk.sh --key-alias myalias` |
+
+Preparation installs JDK 17.0.12, Gradle 9.9.4, Command-line Tools 19.0, SDK Platform 36, Build Tools 36.0.0 and Platform Tools under `.buildenv/`. It verifies downloaded archives, reuses installed tools and download caches, and sets `sdk.dir=.buildenv/.android-sdk` in `local.properties` while preserving other entries. System environment variables are not changed. Review and accept SDK licences when prompted; automatic acceptance is available with `-AcceptLicenses` / `--accept-licenses` after agreeing to them. The first build needs internet access to resolve project dependencies.
+
+Build outputs are `app/build/outputs/apk/debug/app-debug.apk` and `app/build/outputs/apk/release/app-release-unsigned.apk`. Put your own `app.keystore` in the project root before signing; passwords are entered interactively. To sign an existing APK without rebuilding, pass `-ApkPath` / `--apk-path`. Use `-KeystorePath` / `--keystore-path` for another keystore, `-OutputPath` / `--output-path` for another output, and `-SameKeyPassword` / `--same-key-password` when the two passwords match. The default signed Release output is `app/build/outputs/apk/release/app-release-signed.apk`; existing outputs are rejected. Signing temporary files are cleaned up under `.buildenv`. Tools, APKs and signing keys are excluded from Git.
 
 About external calls to the FTP service:
 

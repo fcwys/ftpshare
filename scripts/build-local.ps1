@@ -1,11 +1,13 @@
 param(
-    [string]$JavaHome = (Join-Path $PSScriptRoot '.buildenv\jdk-17.0.12'),
-    [string[]]$GradleArguments = @('testDebugUnitTest', 'assembleRelease')
+    [string]$JavaHome,
+    [string[]]$GradleArguments = @('testDebugUnitTest', 'assembleDebug', 'assembleRelease')
 )
 
 $ErrorActionPreference = 'Stop'
+$projectDirectory = Split-Path -Parent $PSScriptRoot
+if ([string]::IsNullOrWhiteSpace($JavaHome)) { $JavaHome = Join-Path $projectDirectory '.buildenv\jdk-17.0.12' }
 $gradleVersion = '9.9.4'
-$buildEnvironmentDirectory = Join-Path $PSScriptRoot '.buildenv'
+$buildEnvironmentDirectory = Join-Path $projectDirectory '.buildenv'
 $gradleCommand = Join-Path $buildEnvironmentDirectory "gradle-$gradleVersion\bin\gradle.bat"
 
 if (!(Test-Path -LiteralPath (Join-Path $JavaHome 'bin\java.exe'))) {
@@ -24,7 +26,7 @@ try {
     $env:GRADLE_USER_HOME = Join-Path $buildEnvironmentDirectory '.gradle-user'
     $env:ANDROID_USER_HOME = Join-Path $buildEnvironmentDirectory '.android-sdk\user'
     $projectCacheDirectory = Join-Path $buildEnvironmentDirectory '.gradle-local'
-    & $gradleCommand --project-dir $PSScriptRoot --project-cache-dir $projectCacheDirectory --console=plain @GradleArguments
+    & $gradleCommand --project-dir $projectDirectory --project-cache-dir $projectCacheDirectory --console=plain @GradleArguments
     $buildExitCode = $LASTEXITCODE
 } finally {
     $env:JAVA_HOME = $previousJavaHome
