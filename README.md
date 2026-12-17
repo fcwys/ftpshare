@@ -312,8 +312,8 @@ In Tasker, choose Service as the target, package `com.github.ghmxr.ftpshare`, an
 *********************
 
 <div align="center">
-    <img src="https://github.com/ghmxr/ftpshare/raw/master/preview/ftpshare_1.png" alt="avator" title="" width="200"/>
-	<img src="https://github.com/ghmxr/ftpshare/raw/master/preview/ftpshare_2.png" alt="avator" title="" width="200"/>
-	<img src="https://github.com/ghmxr/ftpshare/raw/master/preview/ftpshare_3.png" alt="avator" title="" width="200"/>
-	<img src="https://github.com/ghmxr/ftpshare/raw/master/preview/ftpshare_4.png" alt="avator" title="" width="200"/>
+    <img src="./preview/ftpshare_1.png" alt="avator" title="" width="200"/>
+	<img src="./preview/ftpshare_2.png" alt="avator" title="" width="200"/>
+	<img src="./preview/ftpshare_3.png" alt="avator" title="" width="200"/>
+	<img src="./preview/ftpshare_4.png" alt="avator" title="" width="200"/>
 </div>
