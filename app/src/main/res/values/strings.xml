@@ -27,7 +27,7 @@
     <string name="item_wakelock_att">FTP服务运行期间保持CPU唤醒，可能会增大耗电量</string>
     <string name="item_writable">可写入</string>
     <string name="item_ignore_battery">忽略电池优化</string>
-    <string name="item_ignore_battery_att">可保持FTP服务长时间运行</string>
+    <string name="item_ignore_battery_att">可保持FTP/HTTP服务长时间运行</string>
     <string name="item_more_settings">更多设置</string>
     <string name="item_account_settings">账户设置</string>
     <string name="item_account_settings_login_mode">当前为登录模式</string>

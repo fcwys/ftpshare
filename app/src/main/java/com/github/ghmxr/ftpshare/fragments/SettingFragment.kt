@@ -1,8 +1,13 @@
 package com.github.ghmxr.ftpshare.fragments
 
 import android.app.Activity
+import android.content.Context
 import android.content.Intent
+import android.net.Uri
+import android.os.Build
 import android.os.Bundle
+import android.os.PowerManager
+import android.provider.Settings
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
@@ -41,6 +46,7 @@ class SettingFragment : androidx.fragment.app.Fragment() {
         tv_language = view.findViewById<TextView>(R.id.setting_language_value)
         view.findViewById<View>(R.id.setting_auto_start).setOnClickListener(this::onClick)
         view.findViewById<View>(R.id.setting_disconnect).setOnClickListener(this::onClick)
+        view.findViewById<View>(R.id.setting_ignore_battery).setOnClickListener(this::onClick)
         view.findViewById<View>(R.id.setting_night_mode).setOnClickListener(this::onClick)
         view.findViewById<View>(R.id.setting_language).setOnClickListener(this::onClick)
         view.findViewById<View>(R.id.setting_disconnect_http).setOnClickListener {
@@ -51,9 +57,20 @@ class SettingFragment : androidx.fragment.app.Fragment() {
         refreshSettingValues()
     }
 
+    override fun onResume() {
+        super.onResume()
+        refreshBatteryIgnoreStatus()
+    }
+
 
     fun onClick(v: View) {
         when (v.id) {
+            R.id.setting_ignore_battery -> {
+                val currentContext = context ?: return
+                val intent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS)
+                intent.data = Uri.parse("package:${currentContext.packageName}")
+                startActivity(intent)
+            }
             R.id.setting_night_mode -> {
                 RadioSelectionDialog(requireContext(), resources.getString(R.string.setting_night_mode), arrayOf(resources.getString(R.string.setting_night_mode_auto), resources.getString(R.string.setting_night_mode_disabled),
                         resources.getString(R.string.setting_night_mode_enabled), resources.getString(R.string.setting_night_mode_follow_system)), arrayOf(AppCompatDelegate.MODE_NIGHT_AUTO, AppCompatDelegate.MODE_NIGHT_NO, AppCompatDelegate.MODE_NIGHT_YES, AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM),
@@ -105,6 +122,7 @@ class SettingFragment : androidx.fragment.app.Fragment() {
 
     private fun refreshSettingValues() {
         if (context == null) return
+        refreshBatteryIgnoreStatus()
         cb_auto_start?.isChecked = settings.getBoolean(Constants.PreferenceConsts.START_AFTER_BOOT, Constants.PreferenceConsts.START_AFTER_BOOT_DEFAULT)
         var value_disconnect: String? = ""
         when (settings.getInt(Constants.PreferenceConsts.AUTO_STOP, Constants.PreferenceConsts.AUTO_STOP_DEFAULT)) {
@@ -170,6 +188,19 @@ class SettingFragment : androidx.fragment.app.Fragment() {
             }
         }
         tv_language?.text = language_value
+    }
+
+    private fun refreshBatteryIgnoreStatus() {
+        val batteryArea = view?.findViewById<View>(R.id.setting_ignore_battery) ?: return
+        val currentContext = context ?: return
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                val powerManager = currentContext.getSystemService(Context.POWER_SERVICE) as PowerManager
+                batteryArea.visibility = if (powerManager.isIgnoringBatteryOptimizations(currentContext.packageName)) View.GONE else View.VISIBLE
+            }
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
     }
 
     private fun reopen() {

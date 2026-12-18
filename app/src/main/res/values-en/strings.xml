@@ -26,7 +26,7 @@
     <string name="item_wakelock_att">keep CPU awake while FTP service is running, may spend more battery</string>
     <string name="item_writable">writable</string>
     <string name="item_ignore_battery">Ignore battery optimization</string>
-    <string name="item_ignore_battery_att">can keep FTP service running longer</string>
+    <string name="item_ignore_battery_att">Can keep FTP/HTTP services running longer</string>
     <string name="item_more_settings">More settings</string>
     <string name="item_ftp_addresses">View FTP addresses</string>
     <string name="item_ftp_addresses_att">view all available FTP addresses</string>

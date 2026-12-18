@@ -6,11 +6,8 @@ import android.content.DialogInterface;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.SharedPreferences;
-import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
-import android.os.PowerManager;
-import android.provider.Settings;
 import android.text.InputType;
 import android.text.method.DigitsKeyListener;
 import android.view.LayoutInflater;
@@ -49,7 +46,7 @@ public class MainFragment extends Fragment implements View.OnClickListener, FtpS
     public static final String ACTION_FLASH_ACCOUNT_ITEM = MyApplication.getGlobalBaseContext().getPackageName() + ":action_flash_account_item";
     final SharedPreferences settings = CommonUtils.getSettingSharedPreferences(MyApplication.getGlobalBaseContext());
     final SharedPreferences.Editor editor = settings.edit();
-    ViewGroup viewGroup_main, viewGroup_port, viewGroup_charset, viewGroup_wakelock, viewGroup_battery, viewGroup_more, viewGroup_addresses;
+    ViewGroup viewGroup_main, viewGroup_port, viewGroup_charset, viewGroup_wakelock, viewGroup_more, viewGroup_addresses;
     CompoundButton switchCompat;
     TextView tv_main, tv_port, tv_charset, tv_login_mode;
     CheckBox cb_wakelock, cb_show_hidden_files;
@@ -96,7 +93,6 @@ public class MainFragment extends Fragment implements View.OnClickListener, FtpS
         viewGroup_port = view.findViewById(R.id.port_area);
         viewGroup_charset = view.findViewById(R.id.charset_area);
         viewGroup_wakelock = view.findViewById(R.id.wakelock_area);
-        viewGroup_battery = view.findViewById(R.id.battery_area);
         viewGroup_more = view.findViewById(R.id.setting_area);
         viewGroup_addresses = view.findViewById(R.id.ftp_addresses_area);
         switchCompat = view.findViewById(R.id.main_switch);
@@ -112,7 +108,6 @@ public class MainFragment extends Fragment implements View.OnClickListener, FtpS
         viewGroup_charset.setOnClickListener(this);
         viewGroup_wakelock.setOnClickListener(this);
         view.findViewById(R.id.show_hidden_files_area).setOnClickListener(this);
-        viewGroup_battery.setOnClickListener(this);
         viewGroup_addresses.setOnClickListener(this);
         viewGroup_more.setOnClickListener(this);
         view.findViewById(R.id.login_connect_num_area).setOnClickListener(this);
@@ -124,7 +119,6 @@ public class MainFragment extends Fragment implements View.OnClickListener, FtpS
     @Override
     public void onResume() {
         super.onResume();
-        //refreshBatteryIgnoreStatus();
         refreshContents();
     }
 
@@ -411,7 +405,6 @@ public class MainFragment extends Fragment implements View.OnClickListener, FtpS
             getActivity().recreate();
         }*/
         refreshContents();
-        //refreshBatteryIgnoreStatus();
     }
 
     private void refreshContents() {
@@ -427,36 +420,10 @@ public class MainFragment extends Fragment implements View.OnClickListener, FtpS
         viewGroup_addresses.setVisibility(FtpService.isFTPServiceRunning() ? View.VISIBLE : View.GONE);
         tv_login_mode.setText(getContext().getResources().getString(CommonUtils.isAnonymousMode(getContext()) ?
                 R.string.item_account_settings_anonymous_mode : R.string.item_account_settings_login_mode));
-        refreshBatteryIgnoreStatus();
         getView().<TextView>findViewById(R.id.anonymous_connect_num).setText(settings.getInt(Constants.PreferenceConsts.MAX_ANONYMOUS_NUM, 10) + "");
         getView().<TextView>findViewById(R.id.login_connect_num).setText(settings.getInt(Constants.PreferenceConsts.MAX_LOGIN_NUM, 10) + "");
         String networks = settings.getString("ftp_networks", "").trim();
         getView().<TextView>findViewById(R.id.ftp_allowed_networks_value).setText(networks.isEmpty() ? getString(R.string.ftp_all_networks) : networks);
-    }
-
-    private void refreshBatteryIgnoreStatus() {
-        if (viewGroup_battery == null) return;
-        if (getContext() == null) return;
-        try {
-            if (Build.VERSION.SDK_INT >= 23) {
-                PowerManager powerManager = (PowerManager) getContext().getSystemService(Context.POWER_SERVICE);
-                if (!powerManager.isIgnoringBatteryOptimizations(getContext().getPackageName())) {
-                    viewGroup_battery.setVisibility(View.VISIBLE);
-                    viewGroup_battery.setOnClickListener(new View.OnClickListener() {
-                        @Override
-                        public void onClick(View v) {
-                            Intent intent = new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS);
-                            intent.setData(Uri.parse("package:" + getContext().getPackageName()));
-                            startActivity(intent);
-                        }
-                    });
-                } else {
-                    viewGroup_battery.setVisibility(View.GONE);
-                }
-            }
-        } catch (Exception e) {
-            e.printStackTrace();
-        }
     }
 
 }
