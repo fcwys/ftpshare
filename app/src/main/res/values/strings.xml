@@ -141,6 +141,15 @@
 
     <string name="notification_channel_foreground_service">前台服务</string>
     <string name="notification_channel_ftp_service">FTP服务</string>
+    <string name="notification_channel_http_service">HTTP服务</string>
+    <string name="item_ftp_clients">查看FTP客户端</string>
+    <string name="item_ftp_clients_att">查看已连接客户端并可断开指定连接</string>
+    <string name="ftp_clients_empty">当前没有已连接的客户端</string>
+    <string name="ftp_clients_count">当前连接 %1$d 个客户端</string>
+    <string name="ftp_client_disconnect_title">断开客户端</string>
+    <string name="ftp_client_disconnect_confirm">断开 %1$s ?</string>
+    <string name="ftp_max_connections_hint">最大连接数为1000</string>
+    <string name="ftp_max_connections_invalid">请输入1到1000之间的数值</string>
     <string name="notification_channel_attention">提示</string>
 
     <string name="notification_ftp_start_error_title">FTP服务无法启动</string>

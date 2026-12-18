@@ -75,6 +75,7 @@ public class FtpService extends Service implements NetworkStatusMonitor.NetworkS
     private CountDownTimer countDownTimer;
     private final Handler notificationHandler = new Handler(Looper.getMainLooper());
     private volatile boolean destroyed;
+    private volatile boolean restartAfterStop;
     private FtpServer ownedServer;
     private final TransferIdleTimeout transferIdleTimeout = new TransferIdleTimeout(SystemClock::elapsedRealtimeNanos);
     private int transferIdleSeconds;
@@ -188,6 +189,11 @@ public class FtpService extends Service implements NetworkStatusMonitor.NetworkS
         }
     }
 
+    public static void restartService() {
+        FtpService service = ftpService;
+        if (service != null) { service.restartAfterStop = true; service.stopSelf(); }
+    }
+
     public static void sendEmptyMessage(int what) {
         try {
             if (handler != null) handler.sendEmptyMessage(what);
@@ -216,6 +222,39 @@ public class FtpService extends Service implements NetworkStatusMonitor.NetworkS
 
     public static boolean isFTPServiceRunning() {
         return ftpService != null && server != null && !server.isStopped();
+    }
+
+    public static List<ConnectedClient> getConnectedClients() {
+        List<ConnectedClient> result = new ArrayList<>();
+        FtpServer active = server;
+        if (!(active instanceof org.apache.ftpserver.impl.DefaultFtpServer)) return result;
+        org.apache.ftpserver.listener.Listener listener = ((org.apache.ftpserver.impl.DefaultFtpServer) active).getListener("default");
+        if (listener == null) return result;
+        for (org.apache.ftpserver.impl.FtpIoSession session : listener.getActiveSessions()) {
+            if (!session.isConnected()) continue;
+            String user = session.getUserArgument();
+            if (user == null || user.trim().isEmpty() || "anonymous".equalsIgnoreCase(user.trim())) user = "anonymous";
+            String address = String.valueOf(session.getRemoteAddress());
+            if (address.startsWith("/")) address = address.substring(1);
+            result.add(new ConnectedClient(session.getSessionId().toString(), user, address));
+        }
+        return result;
+    }
+
+    public static void disconnectClient(String sessionId) {
+        FtpServer active = server;
+        if (!(active instanceof org.apache.ftpserver.impl.DefaultFtpServer)) return;
+        org.apache.ftpserver.listener.Listener listener = ((org.apache.ftpserver.impl.DefaultFtpServer) active).getListener("default");
+        if (listener == null) return;
+        for (org.apache.ftpserver.impl.FtpIoSession session : listener.getActiveSessions()) {
+            if (session.getSessionId().toString().equals(sessionId)) { session.closeOnFlush(); return; }
+        }
+    }
+
+    public static final class ConnectedClient {
+        public final String id, user, address;
+        public ConnectedClient(String id, String user, String address) { this.id=id; this.user=user; this.address=address; }
+        public String label() { return user + "@" + address; }
     }
 
     public static String getFTPStatusDescription(Context context) {
@@ -448,8 +487,8 @@ public class FtpService extends Service implements NetworkStatusMonitor.NetworkS
         factory.addListener("default", lfactory.createListener());
         MyConnectionConfig connectionConfig = new MyConnectionConfig();
         connectionConfig.setAnonymousEnabled(policies.containsKey(Constants.FTPConsts.NAME_ANONYMOUS));
-        connectionConfig.setMaxAnonymousLogins(settings.getInt(Constants.PreferenceConsts.MAX_ANONYMOUS_NUM, 10));
-        connectionConfig.setMaxLogins(settings.getInt(Constants.PreferenceConsts.MAX_LOGIN_NUM, 10));
+        connectionConfig.setMaxAnonymousLogins(Math.min(1000, Math.max(1, settings.getInt(Constants.PreferenceConsts.MAX_ANONYMOUS_NUM, 10))));
+        connectionConfig.setMaxLogins(Math.min(1000, Math.max(1, settings.getInt(Constants.PreferenceConsts.MAX_LOGIN_NUM, 10))));
         factory.setConnectionConfig(connectionConfig);
 
         synchronized (FtpService.class) {
@@ -479,7 +518,7 @@ public class FtpService extends Service implements NetworkStatusMonitor.NetworkS
         }
         try {
             NotificationCompat.Builder builder = new NotificationCompat.Builder(this,
-                    com.github.ghmxr.ftpshare.utils.NotificationAccess.serviceChannel(this));
+                    com.github.ghmxr.ftpshare.utils.NotificationAccess.ftpServiceChannel(this));
             builder.setSmallIcon(R.drawable.ic_ex_24dp);
             builder.setContentTitle(title);
             builder.setContentText(content);
@@ -569,6 +608,7 @@ public class FtpService extends Service implements NetworkStatusMonitor.NetworkS
         notificationHandler.removeCallbacksAndMessages(null);
         super.onDestroy();
         NetworkStatusMonitor.removeNetworkStatusCallback(this);
+        boolean shouldRestart = restartAfterStop;
         new Thread(new Runnable() {
             @Override
             public void run() {
@@ -583,6 +623,7 @@ public class FtpService extends Service implements NetworkStatusMonitor.NetworkS
                         e.printStackTrace();
                     }
                 }
+                if (shouldRestart) notificationHandler.post(() -> FtpService.startService(getApplicationContext()));
             }
         }).start();
 

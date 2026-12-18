@@ -95,7 +95,7 @@ public final class HttpService extends Service implements com.github.ghmxr.ftpsh
             PendingIntent stop = PendingIntent.getService(this, 31, new Intent(this, HttpService.class).setAction("stop"), PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
             HttpSettings settings = new HttpSettings(this);
             String address = getString(R.string.http_notification_starting, settings.port());
-            Notification notification = new NotificationCompat.Builder(this, NotificationAccess.serviceChannel(this))
+            Notification notification = new NotificationCompat.Builder(this, NotificationAccess.httpServiceChannel(this))
                     .setSmallIcon(R.drawable.ic_server).setContentTitle(getString(R.string.http_notification_title)).setContentText(address)
                     .setShowWhen(false)
                     .setContentIntent(content).setOngoing(true).setOnlyAlertOnce(true)
@@ -118,7 +118,7 @@ public final class HttpService extends Service implements com.github.ghmxr.ftpsh
                         server = ready; starting = false; running = true; ignoreAutoStop = false;
                         applyWakeLock(); applyAutoStop();
                         ((NotificationManager)getSystemService(NOTIFICATION_SERVICE)).notify(30,
-                                new NotificationCompat.Builder(this, NotificationAccess.serviceChannel(this))
+                                new NotificationCompat.Builder(this, NotificationAccess.httpServiceChannel(this))
                                         .setSmallIcon(R.drawable.ic_server).setContentTitle(getString(R.string.http_service_running)).setContentText(readyAddress)
                                         .setShowWhen(false)
                                         .setContentIntent(content).setOngoing(true).setOnlyAlertOnce(true).addAction(R.drawable.ic_stop,getString(R.string.word_stop),stop).build());

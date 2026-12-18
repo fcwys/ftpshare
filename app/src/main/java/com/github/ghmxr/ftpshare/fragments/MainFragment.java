@@ -7,6 +7,8 @@ import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.SharedPreferences;
 import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
 import android.os.Bundle;
 import android.text.InputType;
 import android.text.method.DigitsKeyListener;
@@ -47,6 +49,7 @@ public class MainFragment extends Fragment implements View.OnClickListener, FtpS
     final SharedPreferences settings = CommonUtils.getSettingSharedPreferences(MyApplication.getGlobalBaseContext());
     final SharedPreferences.Editor editor = settings.edit();
     ViewGroup viewGroup_main, viewGroup_port, viewGroup_charset, viewGroup_wakelock, viewGroup_more, viewGroup_addresses;
+    ViewGroup viewGroup_clients;
     CompoundButton switchCompat;
     TextView tv_main, tv_port, tv_charset, tv_login_mode;
     CheckBox cb_wakelock, cb_show_hidden_files;
@@ -64,6 +67,14 @@ public class MainFragment extends Fragment implements View.OnClickListener, FtpS
                 viewGroup_more.setAnimation(alphaAnimation1);
                 alphaAnimation1.start();
             }
+        }
+    };
+    private final Handler clientCountHandler = new Handler(Looper.getMainLooper());
+    private final Runnable refreshClientCount = new Runnable() {
+        @Override public void run() {
+            if (getView() == null) return;
+            updateClientCount();
+            if (FtpService.isFTPServiceRunning()) clientCountHandler.postDelayed(this, 2000L);
         }
     };
 
@@ -95,6 +106,7 @@ public class MainFragment extends Fragment implements View.OnClickListener, FtpS
         viewGroup_wakelock = view.findViewById(R.id.wakelock_area);
         viewGroup_more = view.findViewById(R.id.setting_area);
         viewGroup_addresses = view.findViewById(R.id.ftp_addresses_area);
+        viewGroup_clients = view.findViewById(R.id.ftp_clients_area);
         switchCompat = view.findViewById(R.id.main_switch);
         tv_main = view.findViewById(R.id.main_att);
         tv_port = view.findViewById(R.id.port_att);
@@ -109,6 +121,7 @@ public class MainFragment extends Fragment implements View.OnClickListener, FtpS
         viewGroup_wakelock.setOnClickListener(this);
         view.findViewById(R.id.show_hidden_files_area).setOnClickListener(this);
         viewGroup_addresses.setOnClickListener(this);
+        viewGroup_clients.setOnClickListener(this);
         viewGroup_more.setOnClickListener(this);
         view.findViewById(R.id.login_connect_num_area).setOnClickListener(this);
         view.findViewById(R.id.ftp_allowed_networks_area).setOnClickListener(this);
@@ -120,6 +133,13 @@ public class MainFragment extends Fragment implements View.OnClickListener, FtpS
     public void onResume() {
         super.onResume();
         refreshContents();
+        clientCountHandler.removeCallbacks(refreshClientCount);
+        clientCountHandler.post(refreshClientCount);
+    }
+
+    @Override public void onPause() {
+        clientCountHandler.removeCallbacks(refreshClientCount);
+        super.onPause();
     }
 
     @Override
@@ -142,10 +162,6 @@ public class MainFragment extends Fragment implements View.OnClickListener, FtpS
                 FtpService.stopService();
             }
         } else if (viewId == R.id.port_area) {
-            if (FtpService.isFTPServiceRunning()) {
-                CommonUtils.showSnackBarOfFtpServiceIsRunning(getActivity());
-                return;
-            }
             View dialogView = LayoutInflater.from(getActivity()).inflate(R.layout.layout_with_edittext, null);
             final EditText edit = dialogView.findViewById(R.id.dialog_edittext);
             edit.setInputType(InputType.TYPE_CLASS_NUMBER);
@@ -178,21 +194,14 @@ public class MainFragment extends Fragment implements View.OnClickListener, FtpS
                         Toast.makeText(getActivity(), getResources().getString(R.string.attention_invalid_port_number), Toast.LENGTH_SHORT).show();
                         return;
                     }
-                    if (FtpService.isFTPServiceRunning()) {
-                        Toast.makeText(getActivity(), getResources().getString(R.string.attention_ftp_is_running), Toast.LENGTH_SHORT).show();
-                        return;
-                    }
                     editor.putInt(Constants.PreferenceConsts.PORT_NUMBER, port);
                     editor.apply();
                     dialog.cancel();
                     tv_port.setText(String.valueOf(port));
+                    restartFtpIfRunning();
                 }
             });
         } else if (viewId == R.id.charset_area) {
-            if (FtpService.isFTPServiceRunning()) {
-                CommonUtils.showSnackBarOfFtpServiceIsRunning(getActivity());
-                return;
-            }
             final AlertDialog dialog = new AlertDialog.Builder(getActivity())
                     .setTitle(getResources().getString(R.string.item_charset))
                     .setView(R.layout.layout_dialog_charset)
@@ -208,6 +217,7 @@ public class MainFragment extends Fragment implements View.OnClickListener, FtpS
                     editor.putString(Constants.PreferenceConsts.CHARSET_TYPE, Constants.Charset.CHAR_UTF);
                     editor.apply();
                     dialog.cancel();
+                    restartFtpIfRunning();
                     if (getActivity() != null)
                         tv_charset.setText(CommonUtils.getDisplayCharsetValue(getActivity()));
                 }
@@ -218,6 +228,7 @@ public class MainFragment extends Fragment implements View.OnClickListener, FtpS
                     editor.putString(Constants.PreferenceConsts.CHARSET_TYPE, Constants.Charset.CHAR_GBK);
                     editor.apply();
                     dialog.cancel();
+                    restartFtpIfRunning();
                     if (getActivity() != null)
                         tv_charset.setText(CommonUtils.getDisplayCharsetValue(getActivity()));
                 }
@@ -247,23 +258,13 @@ public class MainFragment extends Fragment implements View.OnClickListener, FtpS
                 return;
             }
             new FtpAddressesDialog(getActivity()).show();
+        } else if (viewId == R.id.ftp_clients_area) {
+            if (FtpService.isFTPServiceRunning()) com.github.ghmxr.ftpshare.ui.FtpClientsDialog.show(getActivity());
         } else if (viewId == R.id.anonymous_connect_num_area) {
-            if (FtpService.isFTPServiceRunning()) {
-                CommonUtils.showSnackBarOfFtpServiceIsRunning(getActivity());
-                return;
-            }
             inlineMethod(Constants.PreferenceConsts.MAX_ANONYMOUS_NUM, R.string.item_anonymous_num);
         } else if (viewId == R.id.login_connect_num_area) {
-            if (FtpService.isFTPServiceRunning()) {
-                CommonUtils.showSnackBarOfFtpServiceIsRunning(getActivity());
-                return;
-            }
             inlineMethod(Constants.PreferenceConsts.MAX_LOGIN_NUM, R.string.item_login_num);
         } else if (viewId == R.id.ftp_allowed_networks_area) {
-            if (FtpService.isFTPServiceRunning()) {
-                CommonUtils.showSnackBarOfFtpServiceIsRunning(getActivity());
-                return;
-            }
             View dialogView = LayoutInflater.from(getActivity()).inflate(R.layout.layout_allowed_networks, null);
             EditText input = dialogView.findViewById(R.id.dialog_edittext);
             String current = settings.getString("ftp_networks", "");
@@ -276,7 +277,7 @@ public class MainFragment extends Fragment implements View.OnClickListener, FtpS
                 try {
                     com.github.ghmxr.ftpshare.http.HttpFileServer.validateNetworks(value);
                     settings.edit().putString("ftp_networks", value).apply();
-                    refreshContents(); dialog.dismiss();
+                    refreshContents(); dialog.dismiss(); restartFtpIfRunning();
                 } catch (IllegalArgumentException e) {
                     Toast.makeText(getActivity(), R.string.ftp_network_invalid, Toast.LENGTH_SHORT).show();
                 }
@@ -303,13 +304,14 @@ public class MainFragment extends Fragment implements View.OnClickListener, FtpS
                     Toast.makeText(getContext(), getResources().getString(R.string.client_connect_timeout_invalid_value), Toast.LENGTH_SHORT).show();
                     return;
                 }
-                if (var <= 0) {
-                    Toast.makeText(getContext(), getResources().getString(R.string.client_connect_timeout_invalid_value), Toast.LENGTH_SHORT).show();
+                if (var <= 0 || var > 1000) {
+                    Toast.makeText(getContext(), getResources().getString(R.string.ftp_max_connections_invalid), Toast.LENGTH_SHORT).show();
                     return;
                 }
                 settings.edit().putInt(var2, var).apply();
                 dialog.cancel();
                 refreshContents();
+                restartFtpIfRunning();
             }
         });
     }
@@ -319,8 +321,8 @@ public class MainFragment extends Fragment implements View.OnClickListener, FtpS
         final EditText edit = dialogView.findViewById(R.id.dialog_edittext);
         edit.setInputType(InputType.TYPE_CLASS_NUMBER);
         edit.setSingleLine(true);
-        edit.setHint(getResources().getString(R.string.item_max_num_hint));
-        edit.setText(String.valueOf(settings.getInt(Constants.PreferenceConsts.PORT_NUMBER, Constants.PreferenceConsts.PORT_NUMBER_DEFAULT)));
+        edit.setHint(getResources().getString(R.string.ftp_max_connections_hint));
+        edit.setText(String.valueOf(settings.getInt(titleRes == R.string.item_anonymous_num ? Constants.PreferenceConsts.MAX_ANONYMOUS_NUM : Constants.PreferenceConsts.MAX_LOGIN_NUM, 10)));
         final AlertDialog dialog = new AlertDialog.Builder(getActivity())
                 .setTitle(getResources().getString(titleRes))
                 .setView(dialogView)
@@ -335,6 +337,11 @@ public class MainFragment extends Fragment implements View.OnClickListener, FtpS
         return dialog;
     }
 
+    private void restartFtpIfRunning() {
+        if (!FtpService.isFTPServiceRunning()) return;
+        FtpService.restartService();
+    }
+
     @Override
     public void onFTPServiceStarted() {
         if (getActivity() == null || getContext() == null || getView() == null) return;
@@ -343,6 +350,10 @@ public class MainFragment extends Fragment implements View.OnClickListener, FtpS
         tv_main.setText(getResources().getString(R.string.ftp_status_running_head) + CommonUtils.getFTPServiceDisplayAddress(getActivity()));
         viewGroup_main.setClickable(true);
         viewGroup_addresses.setVisibility(View.VISIBLE);
+        viewGroup_clients.setVisibility(View.VISIBLE);
+        updateClientCount();
+        clientCountHandler.removeCallbacks(refreshClientCount);
+        clientCountHandler.post(refreshClientCount);
     }
 
     @Override
@@ -353,6 +364,10 @@ public class MainFragment extends Fragment implements View.OnClickListener, FtpS
         tv_main.setText(getResources().getString(R.string.ftp_status_not_running));
         Snackbar.make(getActivity().findViewById(android.R.id.content), e.toString(), Snackbar.LENGTH_SHORT).show();
         viewGroup_main.setClickable(true);
+        viewGroup_addresses.setVisibility(View.GONE);
+        viewGroup_clients.setVisibility(View.GONE);
+        clientCountHandler.removeCallbacks(refreshClientCount);
+        clientCountHandler.removeCallbacks(refreshClientCount);
     }
 
     @Override
@@ -367,11 +382,13 @@ public class MainFragment extends Fragment implements View.OnClickListener, FtpS
         tv_main.setText(getResources().getString(R.string.ftp_status_not_running));
         viewGroup_main.setClickable(true);
         viewGroup_addresses.setVisibility(View.GONE);
+        viewGroup_clients.setVisibility(View.GONE);
     }
 
 
     @Override
     public void onDestroyView() {
+        clientCountHandler.removeCallbacks(refreshClientCount);
         super.onDestroyView();
     }
 
@@ -417,13 +434,22 @@ public class MainFragment extends Fragment implements View.OnClickListener, FtpS
         cb_wakelock.setChecked(settings.getBoolean(Constants.PreferenceConsts.WAKE_LOCK, Constants.PreferenceConsts.WAKE_LOCK_DEFAULT));
         cb_show_hidden_files.setChecked(settings.getBoolean(Constants.PreferenceConsts.SHOW_HIDDEN_FILES,
                 Constants.PreferenceConsts.SHOW_HIDDEN_FILES_DEFAULT));
-        viewGroup_addresses.setVisibility(FtpService.isFTPServiceRunning() ? View.VISIBLE : View.GONE);
+        int serviceVisibility = FtpService.isFTPServiceRunning() ? View.VISIBLE : View.GONE;
+        viewGroup_addresses.setVisibility(serviceVisibility);
+        viewGroup_clients.setVisibility(serviceVisibility);
+        updateClientCount();
         tv_login_mode.setText(getContext().getResources().getString(CommonUtils.isAnonymousMode(getContext()) ?
                 R.string.item_account_settings_anonymous_mode : R.string.item_account_settings_login_mode));
         getView().<TextView>findViewById(R.id.anonymous_connect_num).setText(settings.getInt(Constants.PreferenceConsts.MAX_ANONYMOUS_NUM, 10) + "");
         getView().<TextView>findViewById(R.id.login_connect_num).setText(settings.getInt(Constants.PreferenceConsts.MAX_LOGIN_NUM, 10) + "");
         String networks = settings.getString("ftp_networks", "").trim();
         getView().<TextView>findViewById(R.id.ftp_allowed_networks_value).setText(networks.isEmpty() ? getString(R.string.ftp_all_networks) : networks);
+    }
+
+    private void updateClientCount() {
+        if (getView() == null) return;
+        TextView count = getView().findViewById(R.id.ftp_clients_count);
+        if (count != null) count.setText(getString(R.string.ftp_clients_count, FtpService.getConnectedClients().size()));
     }
 
 }

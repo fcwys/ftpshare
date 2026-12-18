@@ -7,10 +7,12 @@ import android.graphics.Paint;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
 import androidx.annotation.NonNull;
 import androidx.appcompat.app.AlertDialog;
+import androidx.core.content.ContextCompat;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 import com.github.ghmxr.ftpshare.R;
@@ -27,6 +29,13 @@ public final class HttpAddressesDialog extends AlertDialog {
         int port = settings.port();
         for (String ip : NetworkEnvironmentUtil.getLocalIpAddresses())
             addresses.add(settings.scheme() + "://" + (ip.contains(":") ? "[" + ip + "]" : ip) + ":" + port + "/");
+        LinearLayout content = new LinearLayout(context);
+        content.setOrientation(LinearLayout.VERTICAL);
+        int density = (int) (context.getResources().getDisplayMetrics().density + 0.5f);
+        content.addView(new View(context), new LinearLayout.LayoutParams(-1, 16 * density));
+        View divider = new View(context);
+        divider.setBackgroundColor(ContextCompat.getColor(context, R.color.color_dividing_line));
+        content.addView(divider, new LinearLayout.LayoutParams(-1, Math.max(1, density)));
         RecyclerView list = new RecyclerView(context);
         list.setLayoutParams(new ViewGroup.LayoutParams(-1, -2));
         list.setLayoutManager(new LinearLayoutManager(context));
@@ -45,8 +54,9 @@ public final class HttpAddressesDialog extends AlertDialog {
             }
             @Override public int getItemCount() { return addresses.size(); }
         });
+        content.addView(list);
         setTitle(settings.https() ? R.string.http_address_https : R.string.http_address_http);
-        setView(list);
+        setView(content);
         setButton(BUTTON_NEGATIVE, context.getString(R.string.dialog_button_cancel), (dialog, which) -> { });
     }
     private static final class AddressHolder extends RecyclerView.ViewHolder {

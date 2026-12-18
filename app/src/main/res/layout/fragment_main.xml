@@ -26,6 +26,7 @@
                 android:layout_centerVertical="true"
                 android:layout_marginLeft="20dp"
                 android:layout_marginRight="60dp"
+                android:gravity="start"
                 android:orientation="vertical">
 
                 <TextView
@@ -455,11 +456,32 @@
                 android:src="@drawable/arrow_right" />
         </RelativeLayout>
 
-        <LinearLayout
-            android:layout_width="wrap_content"
-            android:layout_height="100dp"
-            android:orientation="vertical"
-            android:visibility="visible"
-            tools:visibility="visible"></LinearLayout>
+        <RelativeLayout style="@style/SettingsRow"
+            android:id="@+id/ftp_clients_area"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:background="?attr/selectableItemBackground"
+            android:clickable="true"
+            android:focusable="true"
+            android:visibility="gone">
+            <View
+                android:layout_width="match_parent"
+                android:layout_height="1px"
+                android:layout_alignParentTop="true"
+                android:background="@color/color_dividing_line" />
+            <LinearLayout style="@style/SettingsRowContent"
+                android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:layout_alignParentLeft="true" android:layout_centerVertical="true"
+                android:layout_marginLeft="20dp" android:layout_marginRight="60dp" android:orientation="vertical">
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+                    android:text="@string/item_ftp_clients" android:textColor="@color/color_text_dark" android:textSize="15sp" />
+                <TextView android:id="@+id/ftp_clients_count" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                    android:text="@string/ftp_clients_count" android:textSize="12sp" />
+            </LinearLayout>
+            <ImageView android:layout_width="15dp" android:layout_height="15dp"
+                android:layout_alignParentRight="true" android:layout_centerVertical="true"
+                android:layout_marginRight="25dp" android:src="@drawable/arrow_right" />
+        </RelativeLayout>
+
     </LinearLayout>
 </ScrollView>

@@ -70,7 +70,7 @@ public final class HttpFragment extends Fragment {
         return scroll;
     }
     private void toggleService() {
-        if (HttpService.running || HttpService.starting) stopForChange();
+        if (HttpService.running || HttpService.starting) requireContext().stopService(new Intent(requireContext(), HttpService.class));
         else if (StorageAccess.ensure(requireActivity())) {
             NotificationAccess.requestIfNeeded(requireActivity());
             Intent intent = new Intent(requireContext(), HttpService.class);
@@ -138,7 +138,17 @@ public final class HttpFragment extends Fragment {
         parent.addView(wrapper);
         return description;
     }
-    private void stopForChange() { requireContext().stopService(new Intent(requireContext(), HttpService.class)); }
+    private void stopForChange() {
+        boolean restart = HttpService.running || HttpService.starting;
+        if (!restart) return;
+        Context app = requireContext().getApplicationContext();
+        requireContext().stopService(new Intent(requireContext(), HttpService.class));
+        handler.postDelayed(() -> {
+            if (!isAdded() || !StorageAccess.hasAccess(app)) return;
+            Intent start = new Intent(app, HttpService.class);
+            if (Build.VERSION.SDK_INT >= 26) app.startForegroundService(start); else app.startService(start);
+        }, 500);
+    }
     private void refreshStatus() {
         boolean running = HttpService.running;
         status.setText(HttpService.starting ? getString(R.string.http_service_starting) : running ? getString(R.string.http_service_running) : HttpService.error == null ? getString(R.string.http_service_stopped) : HttpService.error);

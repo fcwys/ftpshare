@@ -167,6 +167,11 @@
 
     <string name="word_connect">connect</string>
     <string name="word_disconnect">disconnect</string>
+    <string name="ftp_clients_empty">No clients are connected</string>
+    <string name="item_ftp_clients">View FTP clients</string>
+    <string name="ftp_clients_count">Currently connected: %1$d clients</string>
+    <string name="ftp_client_disconnect_title">Disconnect client</string>
+    <string name="ftp_client_disconnect_confirm">Disconnect %1$s ?</string>
     <string name="word_keep_screen_on">keep screen awake</string>
     <string name="word_new_folder">new folder</string>
     <string name="word_error">error</string>
