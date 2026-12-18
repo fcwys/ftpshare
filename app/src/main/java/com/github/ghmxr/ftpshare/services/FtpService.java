@@ -439,7 +439,7 @@ public class FtpService extends Service implements NetworkStatusMonitor.NetworkS
         }
 
         Map<String, org.apache.ftpserver.ftplet.Ftplet> ftplets = new HashMap<>();
-        ftplets.put("accountPermissions", new AccountPermissionFtplet(policies));
+        ftplets.put("accountPermissions", new AccountPermissionFtplet(policies, settings.getString("ftp_networks", "")));
         ftplets.put("transferIdleTimeout", transferIdleTimeout);
         factory.setFtplets(ftplets);
 

@@ -12,6 +12,11 @@
     <string name="item_charset">Charset</string>
     <string name="item_anonymous_num">maximum anonymous conn</string>
     <string name="item_login_num">maximum conn</string>
+    <string name="ftp_allowed_networks">Allowed networks</string>
+    <string name="ftp_all_networks">All networks</string>
+    <string name="ftp_network_invalid">Invalid network range</string>
+    <string name="allowed_networks_hint">For example: 192.168.1.0/24</string>
+    <string name="allowed_networks_help">Separate multiple networks with commas. Leave blank to allow all networks.</string>
     <string name="item_charset_att">Try changing the encoding if filenames appear garbled or file transfers fail. Keeping the default is generally recommended (GBK is recommended for Windows).</string>
     <string name="item_charset_utf">UTF-8(default)</string>
     <string name="item_charset_gbk">GBK(Simplified Chinese)</string>

@@ -89,12 +89,13 @@ public final class HttpFragment extends Fragment {
         }
     }
     private void editSetting(String title, String key, String value, boolean number) {
-        View box = getLayoutInflater().inflate(R.layout.layout_with_edittext, null);
+        View box = getLayoutInflater().inflate(number ? R.layout.layout_with_edittext : R.layout.layout_allowed_networks, null);
         EditText input = box.findViewById(R.id.dialog_edittext);
         input.setSingleLine(true); input.setText(value);
         input.setInputType(number ? InputType.TYPE_CLASS_NUMBER : InputType.TYPE_CLASS_TEXT);
-        if (!number) input.setHint(R.string.http_certificate_picker_hint);
-        AlertDialog dialog = new AlertDialog.Builder(requireContext()).setTitle(title).setView(box).setPositiveButton(R.string.dialog_button_confirm, null).setNegativeButton(R.string.dialog_button_cancel, null).create();
+        AlertDialog.Builder builder = new AlertDialog.Builder(requireContext()).setTitle(title).setView(box)
+                .setPositiveButton(R.string.dialog_button_confirm, null).setNegativeButton(R.string.dialog_button_cancel, null);
+        AlertDialog dialog = builder.create();
         dialog.setOnShowListener(d -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
             try {
                 String next = input.getText().toString().trim();

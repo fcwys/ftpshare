@@ -13,6 +13,11 @@
     <string name="item_charset">编码方式</string>
     <string name="item_anonymous_num">最大匿名连接数</string>
     <string name="item_login_num">最大连接数</string>
+    <string name="ftp_allowed_networks">允许的网段</string>
+    <string name="ftp_all_networks">所有网段</string>
+    <string name="ftp_network_invalid">网段格式无效</string>
+    <string name="allowed_networks_hint">例如：192.168.1.0/24</string>
+    <string name="allowed_networks_help">多个网段使用逗号分隔，留空允许所有网段。</string>
     <string name="item_charset_att">如果出现乱码或者文件传输报错可尝试更改，通常建议保留默认选项（Windows建议GBK编码）。</string>
     <string name="item_charset_utf">UTF-8(默认)</string>
     <string name="item_charset_gbk">GBK(简体中文)</string>

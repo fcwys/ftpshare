@@ -116,6 +116,7 @@ public class MainFragment extends Fragment implements View.OnClickListener, FtpS
         viewGroup_addresses.setOnClickListener(this);
         viewGroup_more.setOnClickListener(this);
         view.findViewById(R.id.login_connect_num_area).setOnClickListener(this);
+        view.findViewById(R.id.ftp_allowed_networks_area).setOnClickListener(this);
         view.findViewById(R.id.anonymous_connect_num_area).setOnClickListener(this);
         //refreshContents();
     }
@@ -264,6 +265,29 @@ public class MainFragment extends Fragment implements View.OnClickListener, FtpS
                 return;
             }
             inlineMethod(Constants.PreferenceConsts.MAX_LOGIN_NUM, R.string.item_login_num);
+        } else if (viewId == R.id.ftp_allowed_networks_area) {
+            if (FtpService.isFTPServiceRunning()) {
+                CommonUtils.showSnackBarOfFtpServiceIsRunning(getActivity());
+                return;
+            }
+            View dialogView = LayoutInflater.from(getActivity()).inflate(R.layout.layout_allowed_networks, null);
+            EditText input = dialogView.findViewById(R.id.dialog_edittext);
+            String current = settings.getString("ftp_networks", "");
+            input.setText(current);
+            AlertDialog dialog = new AlertDialog.Builder(getActivity()).setTitle(R.string.ftp_allowed_networks)
+                    .setView(dialogView)
+                    .setPositiveButton(R.string.dialog_button_confirm, null).setNegativeButton(R.string.dialog_button_cancel, null).create();
+            dialog.setOnShowListener(ignored -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(button -> {
+                String value = input.getText().toString().trim();
+                try {
+                    com.github.ghmxr.ftpshare.http.HttpFileServer.validateNetworks(value);
+                    settings.edit().putString("ftp_networks", value).apply();
+                    refreshContents(); dialog.dismiss();
+                } catch (IllegalArgumentException e) {
+                    Toast.makeText(getActivity(), R.string.ftp_network_invalid, Toast.LENGTH_SHORT).show();
+                }
+            }));
+            dialog.show();
         }
     }
 
@@ -406,6 +430,8 @@ public class MainFragment extends Fragment implements View.OnClickListener, FtpS
         refreshBatteryIgnoreStatus();
         getView().<TextView>findViewById(R.id.anonymous_connect_num).setText(settings.getInt(Constants.PreferenceConsts.MAX_ANONYMOUS_NUM, 10) + "");
         getView().<TextView>findViewById(R.id.login_connect_num).setText(settings.getInt(Constants.PreferenceConsts.MAX_LOGIN_NUM, 10) + "");
+        String networks = settings.getString("ftp_networks", "").trim();
+        getView().<TextView>findViewById(R.id.ftp_allowed_networks_value).setText(networks.isEmpty() ? getString(R.string.ftp_all_networks) : networks);
     }
 
     private void refreshBatteryIgnoreStatus() {

@@ -23,7 +23,7 @@ public class RadioSelectionDialog<V> extends Dialog {
 
     private final String[] selections;
     private final V[] values;
-    private final ConfirmedCallback callback;
+    private final ConfirmedCallback<V> callback;
     private final String title;
     private V selected;
 
