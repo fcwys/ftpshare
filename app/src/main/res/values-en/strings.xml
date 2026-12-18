@@ -140,6 +140,9 @@
     <string name="notification_channel_ftp_service">FTP service</string>
     <string name="notification_channel_http_service">HTTP service</string>
     <string name="notification_channel_attention">Attention</string>
+    <string name="item_ftp_clients_att">View connected FTP clients and disconnect selected clients</string>
+    <string name="ftp_max_connections_hint">The maximum number of connections is 1000</string>
+    <string name="ftp_max_connections_invalid">Enter a number from 1 to 1000</string>
 
     <string name="notification_ftp_start_error_title">FTP service can not be started</string>
     <string name="notification_ftp_start_errer_message">FTP can not be started, please check the network, permissions or running mode</string>
