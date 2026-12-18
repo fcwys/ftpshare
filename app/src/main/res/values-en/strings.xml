@@ -138,6 +138,7 @@
 
     <string name="notification_channel_foreground_service">Foreground service</string>
     <string name="notification_channel_ftp_service">FTP service</string>
+    <string name="notification_channel_http_service">HTTP service</string>
     <string name="notification_channel_attention">Attention</string>
 
     <string name="notification_ftp_start_error_title">FTP service can not be started</string>
