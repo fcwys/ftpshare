@@ -4,10 +4,12 @@ plugins {
 
 configurations { ftpServerUpstream { transitive = false } }
 
+def ftpServerUpstreamFile = configurations.ftpServerUpstream.elements.map { files(it).singleFile }
+
 def patchedFtpServerJar = tasks.register('patchedFtpServerJar', Jar) {
     archiveFileName.set('ftpserver-core-1.2.1-patched.jar')
     destinationDirectory.set(layout.buildDirectory.dir('generated-libs'))
-    from { zipTree(configurations.ftpServerUpstream.singleFile) }
+    from(ftpServerUpstreamFile.map { zipTree(it) })
     exclude 'org/apache/ftpserver/command/impl/listing/VisibleFileFilter.class'
     exclude 'org/apache/ftpserver/command/impl/listing/DirectoryLister.class'
     exclude 'org/apache/ftpserver/command/impl/OPTS_UTF8.class'
@@ -43,7 +45,7 @@ android {
         }
     }
     compileOptions {
-        coreLibraryDesugaringEnabled true
+        coreLibraryDesugaringEnabled = true
         sourceCompatibility JavaVersion.VERSION_1_8
         targetCompatibility JavaVersion.VERSION_1_8
     }
