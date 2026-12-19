@@ -43,6 +43,7 @@ public final class HttpFragment extends Fragment {
                             stopForChange(); settings.prefs.edit().putString("view", which == 1 ? "grid" : "list").apply(); dialog.dismiss(); rebuild();
                         }).setNegativeButton(R.string.dialog_button_cancel, null).show());
         settingCheck(getString(R.string.http_thumbnails), getString(R.string.http_thumbnails_summary), "thumbnails", true);
+        settingCheck(getString(R.string.http_zip_download), getString(R.string.http_zip_summary), "zip", true);
         CheckBox https = new CheckBox(requireContext()); https.setChecked(settings.https());
         row(content, getString(R.string.http_https), settings.https() ? getString(R.string.http_https_on) : getString(R.string.http_https_off), https, () -> {
             if (settings.https()) { stopForChange(); settings.prefs.edit().putBoolean("https",false).apply(); rebuild(); }
@@ -51,7 +52,6 @@ public final class HttpFragment extends Fragment {
                     .setNegativeButton(R.string.dialog_button_cancel,null).setPositiveButton(R.string.http_enable,(dialog,which)->{ stopForChange(); settings.prefs.edit().putBoolean("https",true).apply(); rebuild(); }).show();
         });
         if (settings.https()) row(content,getString(R.string.http_https_certificate),settings.prefs.contains("tls_certificate") ? getString(R.string.http_custom_certificate) : getString(R.string.http_self_signed_certificate),null,this::certificateMenu);
-        settingCheck(getString(R.string.http_zip_download), getString(R.string.http_zip_summary), "zip", true);
         CheckBox wake = new CheckBox(requireContext());
         wake.setChecked(settings.prefs.getBoolean("wake_lock", true));
         row(content, getString(R.string.item_wakelock), getString(R.string.item_http_wakelock_att), wake, () -> {
