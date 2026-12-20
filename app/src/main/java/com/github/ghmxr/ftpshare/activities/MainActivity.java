@@ -1,6 +1,7 @@
 package com.github.ghmxr.ftpshare.activities;
 
 import android.app.Activity;
+import android.content.ComponentName;
 import android.content.DialogInterface;
 import android.content.Intent;
 import android.net.Uri;
@@ -124,6 +125,7 @@ public class MainActivity extends BaseActivity implements FtpService.OnFTPServic
         if (selectedTab >= 0) {
             setBottomNavAndTab(selectedTab);
         }
+        handleQuickSettingsPreferences(getIntent());
 
         checkAndShowUploadIntent(getIntent());
     }
@@ -185,7 +187,20 @@ public class MainActivity extends BaseActivity implements FtpService.OnFTPServic
     @Override
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
+        setIntent(intent);
+        handleQuickSettingsPreferences(intent);
         checkAndShowUploadIntent(intent);
+    }
+
+    private void handleQuickSettingsPreferences(Intent intent) {
+        if (!"android.service.quicksettings.action.QS_TILE_PREFERENCES".equals(intent.getAction())) return;
+        ComponentName tile = intent.getParcelableExtra(Intent.EXTRA_COMPONENT_NAME);
+        if (tile == null) return;
+        if (tile.getClassName().equals(new ComponentName(this, com.github.ghmxr.ftpshare.services.HttpTileService.class).getClassName())) {
+            setBottomNavAndTab(3);
+        } else if (tile.getClassName().equals(new ComponentName(this, com.github.ghmxr.ftpshare.services.MyTileService.class).getClassName())) {
+            setBottomNavAndTab(0);
+        }
     }
 
     private void checkAndShowUploadIntent(Intent intent) {

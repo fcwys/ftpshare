@@ -3,6 +3,7 @@ package com.github.ghmxr.ftpshare.services;
 import android.app.*;
 import android.content.*;
 import android.os.*;
+import android.os.Process;
 import android.widget.Toast;
 import androidx.core.app.NotificationCompat;
 import androidx.core.app.ServiceCompat;
@@ -16,6 +17,7 @@ public final class HttpService extends Service implements com.github.ghmxr.ftpsh
     public static volatile boolean running;
     public static volatile boolean starting;
     public static volatile String error;
+    public static volatile String errorDetails;
     private volatile boolean ignoreAutoStop;
     public static void disableAutoDisconnectThisTime() { HttpService s = instance; if (s != null) { s.ignoreAutoStop = true; s.autoStopHandler.removeCallbacks(s.autoStopCheck); } }
     private static HttpService instance;
@@ -84,17 +86,21 @@ public final class HttpService extends Service implements com.github.ghmxr.ftpsh
                 || (mode == 1 && type == com.github.ghmxr.ftpshare.utils.NetworkStatusMonitor.NetworkType.AP))) stopSelf();
     }
     private volatile HttpFileServer server;
+    private volatile HttpFileServer startingServer;
+    private final Object startLock = new Object();
     private volatile boolean destroyed;
     private PowerManager.WakeLock wakeLock;
     @Override public int onStartCommand(Intent intent, int flags, int id) {
         if (intent != null && "stop".equals(intent.getAction())) { stopSelf(); return START_NOT_STICKY; }
         if (server != null || starting) return START_NOT_STICKY;
+        HttpSettings settings = new HttpSettings(this);
+        final int port = settings.port();
+        final String scheme = settings.scheme();
         try {
             Intent open = new Intent(this, MainActivity.class).putExtra(MainActivity.STATE_CURRENT_TAB, 3);
             PendingIntent content = PendingIntent.getActivity(this, 30, open, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
             PendingIntent stop = PendingIntent.getService(this, 31, new Intent(this, HttpService.class).setAction("stop"), PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
-            HttpSettings settings = new HttpSettings(this);
-            String address = getString(R.string.http_notification_starting, settings.port());
+            String address = getString(R.string.http_notification_starting, port);
             Notification notification = new NotificationCompat.Builder(this, NotificationAccess.httpServiceChannel(this))
                     .setSmallIcon(R.drawable.ic_server).setContentTitle(getString(R.string.http_notification_title)).setContentText(address)
                     .setShowWhen(false)
@@ -102,20 +108,36 @@ public final class HttpService extends Service implements com.github.ghmxr.ftpsh
                     .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
                     .addAction(R.drawable.ic_stop, getString(R.string.word_stop), stop).build();
             ServiceCompat.startForeground(this, 30, notification, Build.VERSION.SDK_INT >= 34 ? android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE : 0);
-            starting = true; error = null;
+            starting = true; error = null; errorDetails = null;
             if (Build.VERSION.SDK_INT >= 24) HttpTileService.refresh(this);
-            new Thread(() -> {
+            Thread startup = new Thread(() -> {
                 HttpFileServer opened = null;
+                String phase = "TLS context";
                 try {
                     long begin = SystemClock.elapsedRealtime();
-                    opened = new HttpFileServer(settings.port(), settings, settings.tlsContext());
-                    android.util.Log.i("HttpService", "Listener ready in " + (SystemClock.elapsedRealtime() - begin) + " ms");
+                    android.util.Log.i("HttpService", "Starting " + scheme + " listener, port=" + port + ", pid=" + Process.myPid());
+                    if (destroyed) return;
+                    javax.net.ssl.SSLContext tls = settings.tlsContext();
+                    phase = "open listener";
+                    synchronized (startLock) {
+                        if (destroyed) return;
+                        opened = new HttpFileServer(port, settings, tls);
+                        startingServer = opened;
+                        if (destroyed) { opened.close(); return; }
+                    }
+                    android.util.Log.i("HttpService", "Listener ready, port=" + opened.port() + ", elapsed=" + (SystemClock.elapsedRealtime() - begin) + " ms");
+                    phase = "publish service";
                     java.util.ArrayList<String> ips = NetworkEnvironmentUtil.getLocalIpv4Addresses();
-                    String readyAddress = ips.isEmpty() ? getString(R.string.http_port_status, settings.port()) : settings.scheme() + "://" + ips.get(0) + ":" + settings.port();
+                    String readyAddress = ips.isEmpty() ? getString(R.string.http_port_status, port) : scheme + "://" + ips.get(0) + ":" + port;
                     final HttpFileServer ready = opened;
                     autoStopHandler.post(() -> {
-                        if (destroyed) { ready.close(); return; }
+                        if (destroyed) {
+                            ready.close();
+                            synchronized (startLock) { if (startingServer == ready) startingServer = null; }
+                            return;
+                        }
                         server = ready; starting = false; running = true; ignoreAutoStop = false;
+                        synchronized (startLock) { if (startingServer == ready) startingServer = null; }
                         applyWakeLock(); applyAutoStop();
                         ((NotificationManager)getSystemService(NOTIFICATION_SERVICE)).notify(30,
                                 new NotificationCompat.Builder(this, NotificationAccess.httpServiceChannel(this))
@@ -125,17 +147,28 @@ public final class HttpService extends Service implements com.github.ghmxr.ftpsh
                         if (Build.VERSION.SDK_INT >= 24) HttpTileService.refresh(this);
                     });
                 } catch (Exception e) {
+                    recordStartFailure(phase, port, scheme, e);
                     if (opened != null) opened.close();
+                    synchronized (startLock) { if (startingServer == opened) startingServer = null; }
                     autoStopHandler.post(() -> { if (!destroyed) { starting = false; error = getString(R.string.http_service_start_error, e.getMessage()); Toast.makeText(this,error,Toast.LENGTH_LONG).show(); stopSelf(); } });
                 }
-            }, "http-start").start();
+            }, "http-start");
+            startup.start();
         } catch (Exception e) {
+            recordStartFailure("foreground service", port, scheme, e);
             starting = false;
             error = getString(R.string.http_service_start_error, e.getMessage());
             Toast.makeText(this, error, Toast.LENGTH_LONG).show();
             stopSelf();
         }
         return START_NOT_STICKY;
+    }
+    private void recordStartFailure(String phase, int port, String scheme, Exception failure) {
+        String context = "HTTP startup: phase=" + phase + ", port=" + port + ", scheme=" + scheme
+                + ", pid=" + Process.myPid() + ", device=" + Build.MANUFACTURER + " " + Build.MODEL
+                + ", Android=" + Build.VERSION.RELEASE + " (API " + Build.VERSION.SDK_INT + ")";
+        android.util.Log.e("HttpService", context, failure);
+        if (!destroyed) errorDetails = context + "\n\n" + android.util.Log.getStackTraceString(failure);
     }
     @Override public void onDestroy() {
         destroyed = true; starting = false; running = false;
@@ -144,8 +177,13 @@ public final class HttpService extends Service implements com.github.ghmxr.ftpsh
         if (instance == this) instance = null;
         autoStopHandler.removeCallbacks(autoStopCheck);
         com.github.ghmxr.ftpshare.utils.NetworkStatusMonitor.removeNetworkStatusCallback(this);
-        HttpFileServer closing = server; server = null;
-        if (closing != null) new Thread(closing::close, "http-stop").start();
+        synchronized (startLock) {
+            HttpFileServer startingInstance = startingServer; startingServer = null;
+            if (startingInstance != null) startingInstance.close();
+            HttpFileServer closing = server; server = null;
+            if (closing != null) closing.close();
+        }
+        android.util.Log.i("HttpService", "HTTP service stopped, pid=" + Process.myPid());
         if (wakeLock != null && wakeLock.isHeld()) wakeLock.release();
         stopForeground(true);
         super.onDestroy();

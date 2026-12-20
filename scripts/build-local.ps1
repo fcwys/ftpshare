@@ -26,7 +26,11 @@ try {
     $env:GRADLE_USER_HOME = Join-Path $buildEnvironmentDirectory '.gradle-user'
     $env:ANDROID_USER_HOME = Join-Path $buildEnvironmentDirectory '.android-sdk\user'
     $projectCacheDirectory = Join-Path $buildEnvironmentDirectory '.gradle-local'
-    & $gradleCommand --project-dir $projectDirectory --project-cache-dir $projectCacheDirectory --console=plain @GradleArguments
+    # Kotlin's daemon has its own runtime directory; GRADLE_USER_HOME does not control it.
+    $kotlinDaemonDirectory = Join-Path $buildEnvironmentDirectory 'kotlin\daemon'
+    New-Item -ItemType Directory -Path $kotlinDaemonDirectory -Force | Out-Null
+    & $gradleCommand --project-dir $projectDirectory --project-cache-dir $projectCacheDirectory --console=plain `
+        "-Dkotlin.daemon.options=runFilesPath=$kotlinDaemonDirectory" @GradleArguments
     $buildExitCode = $LASTEXITCODE
 } finally {
     $env:JAVA_HOME = $previousJavaHome

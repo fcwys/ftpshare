@@ -18,6 +18,7 @@ public final class HttpFragment extends Fragment {
     private HttpSettings settings;
     private LinearLayout content;
     private View addressRow;
+    private View errorRow;
     private TextView accountSummary;
     private TextView status;
     private SwitchCompat toggle;
@@ -34,6 +35,8 @@ public final class HttpFragment extends Fragment {
         content = column(); scroll.addView(content);
         toggle = new SwitchCompat(requireContext());
         status = row(content, getString(R.string.http_service_enable), "", toggle, this::toggleService);
+        row(content, getString(R.string.http_start_error_details), "", null, this::showStartupError);
+        errorRow = content.getChildAt(content.getChildCount() - 1);
         row(content, getString(R.string.http_port), Integer.toString(settings.port()), null, () -> editSetting(getString(R.string.http_port), "port", Integer.toString(settings.port()), true));
         row(content, getString(R.string.http_allowed_networks), settings.networks().isEmpty() ? getString(R.string.http_all_networks) : settings.networks(), null,
                 () -> editSetting(getString(R.string.http_allowed_networks), "networks", settings.networks(), false));
@@ -143,20 +146,39 @@ public final class HttpFragment extends Fragment {
         if (!restart) return;
         Context app = requireContext().getApplicationContext();
         requireContext().stopService(new Intent(requireContext(), HttpService.class));
-        handler.postDelayed(() -> {
-            if (!isAdded() || !StorageAccess.hasAccess(app)) return;
-            Intent start = new Intent(app, HttpService.class);
-            if (Build.VERSION.SDK_INT >= 26) app.startForegroundService(start); else app.startService(start);
-        }, 500);
+        long deadline = android.os.SystemClock.uptimeMillis() + 5000L;
+        Runnable restartWhenStopped = new Runnable() {
+            @Override public void run() {
+                if (!isAdded() || !StorageAccess.hasAccess(app)) return;
+                if (HttpService.running || HttpService.starting) {
+                    if (android.os.SystemClock.uptimeMillis() < deadline) handler.postDelayed(this, 100L);
+                    return;
+                }
+                Intent start = new Intent(app, HttpService.class);
+                if (Build.VERSION.SDK_INT >= 26) app.startForegroundService(start); else app.startService(start);
+            }
+        };
+        handler.post(restartWhenStopped);
     }
     private void refreshStatus() {
         boolean running = HttpService.running;
         status.setText(HttpService.starting ? getString(R.string.http_service_starting) : running ? getString(R.string.http_service_running) : HttpService.error == null ? getString(R.string.http_service_stopped) : HttpService.error);
         toggle.setChecked(running || HttpService.starting);
+        errorRow.setVisibility(HttpService.errorDetails == null ? View.GONE : View.VISIBLE);
         if (com.github.ghmxr.ftpshare.activities.MainActivity.mainActivity != null) com.github.ghmxr.ftpshare.activities.MainActivity.mainActivity.refreshDisconnectView();
         addressRow.setVisibility(running ? View.VISIBLE : View.GONE);
         accountSummary.setText(settings.isAnonymousMode()
                 ? R.string.item_account_settings_anonymous_mode : R.string.item_account_settings_login_mode);
+    }
+    private void showStartupError() {
+        String details = HttpService.errorDetails;
+        if (details == null) return;
+        new AlertDialog.Builder(requireContext()).setTitle(R.string.http_start_error_details).setMessage(details)
+                .setPositiveButton(android.R.string.copy, (dialog, which) -> {
+                    ClipboardManager clipboard = (ClipboardManager) requireContext().getSystemService(Context.CLIPBOARD_SERVICE);
+                    clipboard.setPrimaryClip(ClipData.newPlainText(getString(R.string.http_start_error_details), details));
+                    toast(getString(R.string.attention_clipboard));
+                }).setNegativeButton(android.R.string.ok, null).show();
     }
     private String pendingCertificate;
     private boolean importing;

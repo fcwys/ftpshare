@@ -6,6 +6,8 @@ import android.media.MediaMetadataRetriever;
 
 import java.io.*;
 import java.net.*;
+import java.nio.channels.Channels;
+import java.nio.channels.WritableByteChannel;
 import java.nio.charset.StandardCharsets;
 import java.security.SecureRandom;
 import java.text.SimpleDateFormat;
@@ -66,7 +68,11 @@ public final class HttpFileServer implements Closeable {
     private long thumbnailCacheBytes;
     private final ThreadPoolExecutor workers = new ThreadPoolExecutor(8, 8, 30, TimeUnit.SECONDS,
             new ArrayBlockingQueue<>(24));
+    /** Disk-heavy work is isolated from request handling and bounded to protect the device. */
+    private final ThreadPoolExecutor ioWorkers = new ThreadPoolExecutor(2, 2, 30, TimeUnit.SECONDS,
+            new ArrayBlockingQueue<>(8), new ThreadPoolExecutor.AbortPolicy());
     private final Semaphore thumbnailSlots = new Semaphore(2);
+    private static final long ZERO_COPY_MIN_BYTES = 1024L * 1024;
     private volatile boolean closed;
     public HttpFileServer(int port, Config config) throws IOException {
         this(port, config, null);
@@ -74,21 +80,44 @@ public final class HttpFileServer implements Closeable {
     public HttpFileServer(int port, Config config, javax.net.ssl.SSLContext tls) throws IOException {
         validateNetworks(config.networks());
         this.config = config;
-        listener = tls == null ? new ServerSocket() : tls.getServerSocketFactory().createServerSocket();
-        if (listener instanceof javax.net.ssl.SSLServerSocket) {
-            javax.net.ssl.SSLServerSocket secure = (javax.net.ssl.SSLServerSocket) listener;
-            List<String> protocols = new ArrayList<>();
-            for (String protocol : secure.getSupportedProtocols()) if (protocol.equals("TLSv1.2") || protocol.equals("TLSv1.3")) protocols.add(protocol);
-            secure.setEnabledProtocols(protocols.toArray(new String[0]));
-        }
         workers.allowCoreThreadTimeOut(true);
-        listener.setReuseAddress(true);
-        listener.bind(new InetSocketAddress(port));
-        Thread thread = new Thread(this::accept, "http-accept");
-        thread.setDaemon(true);
-        thread.start();
+        ioWorkers.allowCoreThreadTimeOut(true);
+        listener = openListener(port, tls);
+        try {
+            Thread thread = new Thread(this::accept, "http-accept");
+            thread.setDaemon(true);
+            thread.start();
+        } catch (RuntimeException | Error e) {
+            close();
+            throw e;
+        }
     }
     public int port() { return listener.getLocalPort(); }
+    private static ServerSocket openListener(int port, javax.net.ssl.SSLContext tls) throws IOException {
+        ServerSocket candidate = null;
+        String phase = "create socket";
+        try {
+            candidate = tls == null ? new ServerSocket() : tls.getServerSocketFactory().createServerSocket();
+            phase = "configure socket";
+            if (candidate instanceof javax.net.ssl.SSLServerSocket) {
+                javax.net.ssl.SSLServerSocket secure = (javax.net.ssl.SSLServerSocket) candidate;
+                List<String> protocols = new ArrayList<>();
+                for (String protocol : secure.getSupportedProtocols()) if (protocol.equals("TLSv1.2") || protocol.equals("TLSv1.3")) protocols.add(protocol);
+                secure.setEnabledProtocols(protocols.toArray(new String[0]));
+            }
+            candidate.setReuseAddress(true);
+            phase = "bind";
+            candidate.bind(new InetSocketAddress(port));
+            return candidate;
+        } catch (IOException | RuntimeException | Error e) {
+            if (candidate != null) try { candidate.close(); } catch (IOException cleanup) { e.addSuppressed(cleanup); }
+            if (!(e instanceof IOException)) throw e;
+            String message = "HTTP listener " + phase + " (port=" + port + ", tls=" + (tls != null) + "): " + e.getMessage();
+            IOException failure = e instanceof BindException ? new BindException(message) : new IOException(message);
+            failure.initCause(e);
+            throw failure;
+        }
+    }
     private void accept() {
         while (!closed) {
             try {
@@ -106,6 +135,7 @@ public final class HttpFileServer implements Closeable {
         try { listener.close(); } catch (IOException ignored) { }
         for (Socket socket : clients) try { socket.close(); } catch (IOException ignored) { }
         workers.shutdownNow();
+        ioWorkers.shutdownNow();
         sessions.clear();
         bundles.clear();
         synchronized (cacheLock) { listCache.clear(); thumbnailCache.clear(); thumbnailCacheBytes = 0; }
@@ -179,10 +209,12 @@ public final class HttpFileServer implements Closeable {
                 URI uri = URI.create(request[1]);
                 String path = uri.getPath();
                 Map<String, String> query = query(uri.getRawQuery());
-                boolean post = method.equals("POST");
-                if (!post && !method.equals("GET") && !(method.equals("HEAD") && (path.equals("/api/media") || path.equals("/api/download")))) throw new Failure(405, "方法不支持");
+                boolean post = method.equals("POST"), put = method.equals("PUT");
+                boolean uploadRequest = path.equals("/api/upload") && (post || put);
+                if (!post && !put && !method.equals("GET") && !(method.equals("HEAD") && (path.equals("/api/media") || path.equals("/api/download")))) throw new Failure(405, "方法不支持");
+                if (put && !uploadRequest) throw new Failure(405, "方法不支持");
                 if (headers.containsKey("transfer-encoding")) throw new Failure(400, "需要 Content-Length");
-                if (post && !"1".equals(headers.get("x-ftpshare"))) throw new Failure(403, "请求验证失败");
+                if ((post || put) && !"1".equals(headers.get("x-ftpshare"))) throw new Failure(403, "请求验证失败");
                 // Separate names prevent an old Secure cookie from blocking HTTP logins.
                 boolean secure = connection instanceof javax.net.ssl.SSLSocket;
                 String cookieName = secure ? "ftpshares" : "ftpshare";
@@ -227,7 +259,7 @@ public final class HttpFileServer implements Closeable {
                     Session session = sessions.get(token);
                     User user = session == null ? config.anonymous() : session.user;
                     if (user == null) throw new Failure(401, "请登录后访问");
-                    if (((path.equals("/api/download") || path.equals("/api/media")) && !post) || (path.equals("/api/bundle") && !post) || (path.equals("/api/upload") && post)) {
+                    if (((path.equals("/api/download") || path.equals("/api/media")) && !post) || (path.equals("/api/bundle") && !post) || uploadRequest) {
                         transferIdle.begin(); transferring = true;
                     }
                     File root = user.root.getCanonicalFile();
@@ -286,19 +318,22 @@ public final class HttpFileServer implements Closeable {
                             if (!entry.exists()) throw new Failure(404, "选择的文件不存在");
                             files.add(entry);
                         }
-                        head(out, started, 200, "application/zip", -1, "Content-Disposition: attachment; filename=" + bundleFilename() + "\r\n");
-                        ZipOutputStream zip = new ZipOutputStream(out);
-                        zip.setLevel(Deflater.BEST_SPEED);
-                        Set<String> visited = new HashSet<>();
-                        for (File entry : files) {
-                            boolean nested = false;
-                            for (File other : files) if (!entry.equals(other) && other.isDirectory() && inside(other, entry)) { nested = true; break; }
-                            if (!nested) {
-                                String relative = base.toURI().relativize(entry.toURI()).getPath();
-                                zip(base, entry, relative, zip, visited);
-                            }
-                        }
-                        zip.finish();
+                            runIo(() -> {
+                                head(out, started, 200, "application/zip", -1, "Content-Disposition: attachment; filename=" + bundleFilename() + "\r\n");
+                                ZipOutputStream zip = new ZipOutputStream(out);
+                                zip.setLevel(Deflater.BEST_SPEED);
+                                Set<String> visited = new HashSet<>();
+                                for (File entry : files) {
+                                    boolean nested = false;
+                                    for (File other : files) if (!entry.equals(other) && other.isDirectory() && inside(other, entry)) { nested = true; break; }
+                                    if (!nested) {
+                                        String relative = base.toURI().relativize(entry.toURI()).getPath();
+                                        zip(base, entry, relative, zip, visited);
+                                    }
+                                }
+                                zip.finish();
+                                return null;
+                            });
                     } else if (path.equals("/api/download") && !post) {
                         if (!file.exists()) throw new Failure(404, "文件不存在");
                         if (file.isDirectory() && !config.zipEnabled()) throw new Failure(403, "文件夹 ZIP 下载未开启");
@@ -306,11 +341,15 @@ public final class HttpFileServer implements Closeable {
                         String disposition = "Content-Disposition: attachment; filename*=UTF-8''" + URLEncoder.encode(filename, "UTF-8").replace("+", "%20") + "\r\n";
                         if (file.isDirectory()) {
                             if (method.equals("HEAD")) throw new Failure(405, "文件夹打包不支持HEAD请求");
-                            head(out, started, 200, "application/zip", -1, disposition);
-                            ZipOutputStream zip = new ZipOutputStream(out);
-                            zip.setLevel(Deflater.BEST_SPEED);
-                            zip(root, file, file.getName() + "/", zip, new HashSet<>());
-                            zip.finish();
+                            File zipFile = file;
+                            runIo(() -> {
+                                head(out, started, 200, "application/zip", -1, disposition);
+                                ZipOutputStream zip = new ZipOutputStream(out);
+                                zip.setLevel(Deflater.BEST_SPEED);
+                                zip(root, zipFile, zipFile.getName() + "/", zip, new HashSet<>());
+                                zip.finish();
+                                return null;
+                            });
                         } else streamDownload(file,method,headers,out,started,disposition);
                     } else if (path.equals("/api/media") && !post) {
                         if (!file.isFile()) throw new Failure(404, "文件不存在");
@@ -345,7 +384,7 @@ public final class HttpFileServer implements Closeable {
                             head(out, started, partial ? 206 : 200, type, count, extra);
                             if (!method.equals("HEAD")) copy(data, out, count);
                         }
-                    } else if (path.equals("/api/upload") && post) {
+                    } else if (uploadRequest) {
                         if (!user.upload) throw new Failure(403, "当前用户无上传权限");
                         long size = length(headers);
                         File parent = file.getParentFile();
@@ -353,7 +392,10 @@ public final class HttpFileServer implements Closeable {
                         if (!parent.isDirectory() && !parent.mkdirs()) throw new Failure(403, "无法创建目录");
                         File temp = File.createTempFile(".ftpshare-upload-", ".tmp", parent);
                         try {
-                            try (OutputStream data = new BufferedOutputStream(new FileOutputStream(temp), 64 * 1024)) { copy(in, data, size); }
+                            runIo(() -> {
+                                try (OutputStream data = new BufferedOutputStream(new FileOutputStream(temp), 64 * 1024)) { copy(in, data, size); }
+                                return null;
+                            });
                             synchronized (fsLock) {
                                 String strategy = query.getOrDefault("conflict", "conflict");
                                 if (!strategy.equals("conflict") && !strategy.equals("skip") && !strategy.equals("keep") && !strategy.equals("replace"))
@@ -400,7 +442,8 @@ public final class HttpFileServer implements Closeable {
                         if (etag.equals(headers.get("if-none-match"))) { head(out, started, 304, "image/jpeg", -1, caching); out.flush(); return; }
                         if (!thumbnailSlots.tryAcquire()) throw new Failure(503, "缩略图正在生成，请稍后重试");
                         byte[] jpeg;
-                        try { jpeg = cachedThumbnail(file, size); } finally { thumbnailSlots.release(); }
+                        File thumbnailFile = file;
+                        try { jpeg = runIo(() -> cachedThumbnail(thumbnailFile, size)); } finally { thumbnailSlots.release(); }
                         head(out, started, 200, "image/jpeg", jpeg.length, caching);
                         out.write(jpeg);
                     } else if (path.equals("/api/file") && !post) {
@@ -651,6 +694,28 @@ public final class HttpFileServer implements Closeable {
             if (remaining > 0) remaining -= n;
         }
     }
+    private <T> T runIo(Callable<T> task) throws Exception {
+        final Future<T> future;
+        try {
+            future = ioWorkers.submit(task);
+        } catch (RejectedExecutionException e) {
+            throw new Failure(503, "磁盘任务队列已满，请稍后重试");
+        }
+        try {
+            return future.get();
+        } catch (InterruptedException e) {
+            future.cancel(true);
+            Thread.currentThread().interrupt();
+            throw new InterruptedIOException("磁盘任务被中断");
+        } catch (ExecutionException e) {
+            Throwable cause = e.getCause();
+            if (cause instanceof Failure) throw (Failure) cause;
+            if (cause instanceof IOException) throw (IOException) cause;
+            if (cause instanceof RuntimeException) throw (RuntimeException) cause;
+            if (cause instanceof Error) throw (Error) cause;
+            throw new IOException("磁盘任务失败", cause);
+        }
+    }
     private static void streamDownload(File file, String method, Map<String,String> headers, OutputStream out, boolean[] started, String disposition) throws IOException {
         long total = file.length(), start = 0, end = total - 1;
         String etag = "\"" + file.lastModified() + "-" + total + "\"";
@@ -669,7 +734,25 @@ public final class HttpFileServer implements Closeable {
         }
         long count = Math.max(0,end-start+1);
         head(out,started,partial ? 206 : 200,"application/octet-stream",count,extra);
-        if (!method.equals("HEAD")) try(FileInputStream input = new FileInputStream(file)) { input.getChannel().position(start); copy(input,out,count); }
+        if (!method.equals("HEAD")) try(FileInputStream input = new FileInputStream(file)) {
+            input.getChannel().position(start);
+            if (count < ZERO_COPY_MIN_BYTES) {
+                copy(input, out, count);
+                return;
+            }
+            WritableByteChannel target = Channels.newChannel(out);
+            long position = start, remaining = count;
+            while (remaining > 0) {
+                long transferred = input.getChannel().transferTo(position, remaining, target);
+                if (transferred <= 0) break;
+                position += transferred;
+                remaining -= transferred;
+            }
+            if (remaining > 0) {
+                input.getChannel().position(position);
+                copy(input, out, remaining);
+            }
+        }
     }
     private static Map<String, String> query(String raw) throws UnsupportedEncodingException {
         Map<String, String> result = new HashMap<>();

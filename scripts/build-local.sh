@@ -9,5 +9,8 @@ gradle="$project_dir/.buildenv/gradle-9.9.4/bin/gradle"
 export JAVA_HOME="$java_home"
 export GRADLE_USER_HOME="$project_dir/.buildenv/.gradle-user"
 export ANDROID_USER_HOME="$project_dir/.buildenv/.android-sdk/user"
+kotlin_daemon_dir="$project_dir/.buildenv/kotlin/daemon"
+mkdir -p -- "$kotlin_daemon_dir"
 if [[ $# -eq 0 ]]; then set -- testDebugUnitTest assembleDebug assembleRelease; fi
-exec "$gradle" --project-dir "$project_dir" --project-cache-dir "$project_dir/.buildenv/.gradle-local" --console=plain "$@"
+# Kotlin's daemon uses a separate runtime directory from GRADLE_USER_HOME.
+exec "$gradle" --project-dir "$project_dir" --project-cache-dir "$project_dir/.buildenv/.gradle-local" --console=plain "-Dkotlin.daemon.options=runFilesPath=$kotlin_daemon_dir" "$@"

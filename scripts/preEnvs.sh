@@ -145,9 +145,11 @@ export ANDROID_HOME="$project_dir/.buildenv/.android-sdk"
 export ANDROID_SDK_ROOT="$ANDROID_HOME"
 export ANDROID_USER_HOME="$ANDROID_HOME/user"
 export GRADLE_USER_HOME="$project_dir/.buildenv/.gradle-user"
+kotlin_daemon_dir="$project_dir/.buildenv/kotlin/daemon"
+mkdir -p -- "$kotlin_daemon_dir"
 sdkmanager="$ANDROID_HOME/cmdline-tools/19.0/bin/sdkmanager"
 "$JAVA_HOME/bin/java" -version
-"$project_dir/.buildenv/gradle-9.9.4/bin/gradle" --version
+"$project_dir/.buildenv/gradle-9.9.4/bin/gradle" "-Dkotlin.daemon.options=runFilesPath=$kotlin_daemon_dir" --version
 "$sdkmanager" --sdk_root="$ANDROID_HOME" --version
 if $accept_licenses; then
     # A finite input avoids SIGPIPE failures with pipefail enabled.
@@ -167,6 +169,7 @@ PY
 for required in "platforms/android-$compile_sdk/android.jar" build-tools/36.0.0/aapt2 build-tools/36.0.0/apksigner build-tools/36.0.0/zipalign platform-tools/adb; do
     [[ -f "$ANDROID_HOME/$required" ]] || { echo "Missing SDK file: $required" >&2; exit 1; }
 done
+"$ANDROID_HOME/platform-tools/adb" version
 python3 - "$project_dir/local.properties" <<'PY'
 import re, sys
 from pathlib import Path
@@ -179,4 +182,5 @@ else:
     text += ('' if not text or text.endswith('\n') else '\n') + setting + '\n'
 path.write_bytes(text.encode('utf-8'))
 PY
+echo "Kotlin daemon runtime directory: $kotlin_daemon_dir (used by scripts/build-local.sh)"
 echo 'Build environment ready. Run bash scripts/build-local.sh. The first build downloads project dependencies.'

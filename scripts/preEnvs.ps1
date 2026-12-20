@@ -21,6 +21,7 @@ if ($env:OS -ne 'Windows_NT' -or ![Environment]::Is64BitOperatingSystem -or
 $projectDirectory = Split-Path -Parent $PSScriptRoot
 $environmentDirectory = Join-Path $projectDirectory '.buildenv'
 $downloadDirectory = Join-Path $environmentDirectory 'downloads'
+$kotlinDaemonDirectory = Join-Path $environmentDirectory 'kotlin\daemon'
 $javaVersion = '17.0.12'
 $javaRelease = '17.0.12+7'
 $javaDirectory = Join-Path $environmentDirectory "jdk-$javaVersion"
@@ -141,7 +142,7 @@ $previousSecurityProtocol = [Net.ServicePointManager]::SecurityProtocol
 try {
     $ProgressPreference = 'SilentlyContinue'
     [Net.ServicePointManager]::SecurityProtocol = $previousSecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
-    New-Item -ItemType Directory -Path $downloadDirectory, $sdkDirectory -Force | Out-Null
+    New-Item -ItemType Directory -Path $downloadDirectory, $sdkDirectory, $kotlinDaemonDirectory -Force | Out-Null
     if (!(Test-ToolFiles $javaDirectory @('bin\java.exe', 'bin\javac.exe', 'bin\keytool.exe'))) {
         $releaseIdentifier = [uri]::EscapeDataString($javaRelease)
         $jdkMetadataUrl = "https://api.adoptium.net/v3/assets/version/${releaseIdentifier}?architecture=x64&image_type=jdk&jvm_impl=hotspot&os=windows&vendor=eclipse"
@@ -175,7 +176,7 @@ try {
 
     $sdkManager = Join-Path $commandLineToolsDirectory 'bin\sdkmanager.bat'
     Invoke-CheckedTool (Join-Path $javaDirectory 'bin\java.exe') @('-version')
-    Invoke-CheckedTool (Join-Path $gradleDirectory 'bin\gradle.bat') @('--version')
+    Invoke-CheckedTool (Join-Path $gradleDirectory 'bin\gradle.bat') @("-Dkotlin.daemon.options=runFilesPath=$kotlinDaemonDirectory", '--version')
     Invoke-CheckedTool $sdkManager @("--sdk_root=$sdkDirectory", '--version')
     Write-Host 'Checking Android SDK licences...'
     if ($AcceptLicenses) {
@@ -192,7 +193,9 @@ try {
     $requiredSdkFiles = @("platforms\android-$compileSdk\android.jar", "build-tools\$buildToolsVersion\aapt2.exe",
         "build-tools\$buildToolsVersion\apksigner.bat", "build-tools\$buildToolsVersion\zipalign.exe", 'platform-tools\adb.exe')
     if (!(Test-ToolFiles $sdkDirectory $requiredSdkFiles)) { throw 'Android SDK installation is incomplete. Check the sdkmanager output and run preEnvs.ps1 again.' }
+    Invoke-CheckedTool (Join-Path $sdkDirectory 'platform-tools\adb.exe') @('version')
     Set-LocalSdkPath (Join-Path $projectDirectory 'local.properties')
+    Write-Host "Kotlin daemon runtime directory: $kotlinDaemonDirectory (used by scripts/build-local.ps1)"
     Write-Host 'Build environment ready. Run .\scripts\build-local.ps1 to test and build Debug and Release APKs.' -ForegroundColor Green
     Write-Host 'Gradle downloads project dependencies during the first build.'
 } finally {

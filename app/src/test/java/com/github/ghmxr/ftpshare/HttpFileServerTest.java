@@ -29,7 +29,13 @@ public class HttpFileServerTest {
         startServer(null);
     }
     private void startServer(javax.net.ssl.SSLContext tls) throws Exception {
-        server = new HttpFileServer(0, new HttpFileServer.Config() {
+        startServer(0, tls);
+    }
+    private void startServer(int port, javax.net.ssl.SSLContext tls) throws Exception {
+        server = new HttpFileServer(port, config(), tls);
+    }
+    private HttpFileServer.Config config() {
+        return new HttpFileServer.Config() {
             public String networks() { return networks; }
             public HttpFileServer.User anonymous() { return anonymous ? new HttpFileServer.User("guest", root, upload) : null; }
             public HttpFileServer.User login(String name, String password) { loginChecks.incrementAndGet(); return name.equals(loginName) && password.equals(loginPassword) ? new HttpFileServer.User(name, userRoot, true) : null; }
@@ -39,9 +45,46 @@ public class HttpFileServerTest {
             public InputStream asset(String name) { return new ByteArrayInputStream("page".getBytes(StandardCharsets.UTF_8)); }
             public String locations(String scope) { return locationStore.getOrDefault(scope, "[]"); }
             public void saveLocations(String scope, String json) { locationStore.put(scope, json); }
-        }, tls);
+        };
     }
     @After public void stop() { if (server != null) server.close(); }
+    @Test public void independentListenersRemainAvailable() throws Exception {
+        try (HttpFileServer other = new HttpFileServer(0, config())) {
+            assertNotEquals(server.port(), other.port());
+            assertEquals(200, request("GET", "/api/list", "", "").status());
+            try (Socket connection = new Socket("127.0.0.1", other.port())) {
+                assertTrue(connection.isConnected());
+            }
+        }
+        assertEquals(200, request("GET", "/api/list", "", "").status());
+    }
+    @Test public void occupiedPortDoesNotCloseExistingListener() throws Exception {
+        int port = server.port();
+        try (HttpFileServer unexpected = new HttpFileServer(port, config())) {
+            fail("A second listener must not replace an existing listener");
+        } catch (BindException expected) {
+            assertTrue(expected.getMessage().contains(Integer.toString(port)));
+            assertTrue(expected.getCause() instanceof BindException);
+        }
+        assertEquals(200, request("GET", "/api/list", "", "").status());
+        server.close();
+        startServer(port, null);
+        assertEquals(200, request("GET", "/api/list", "", "").status());
+    }
+    @Test public void immediatelyRebindsAfterActiveConnectionsAndRepeatedClose() throws Exception {
+        int port = server.port();
+        for (int attempt = 0; attempt < 12; attempt++) {
+            assertEquals(200, request("GET", "/api/list", "", "").status());
+            try (Socket active = new Socket("127.0.0.1", port)) {
+                active.setSoTimeout(5000);
+                active.getOutputStream().write("GET / HTTP/1.1\r\nHost: localhost\r\n".getBytes(StandardCharsets.US_ASCII));
+                server.close();
+                server.close();
+                startServer(port, null);
+            }
+        }
+        assertEquals(200, request("GET", "/api/list", "", "").status());
+    }
     private static class Response {
         String header;
         byte[] body;
@@ -85,7 +128,8 @@ public class HttpFileServerTest {
             public void checkServerTrusted(java.security.cert.X509Certificate[] chain, String type) { }
             public java.security.cert.X509Certificate[] getAcceptedIssuers() { return new java.security.cert.X509Certificate[0]; }
         }}, new java.security.SecureRandom());
-        server.close(); startServer(tls);
+        int port = server.port();
+        server.close(); startServer(port, tls);
         Response secureLogin = post("/api/login", loginForm("alice", "secret"));
         assertEquals(200, secureLogin.status());
         String secureCookie = secureLogin.header.split("Set-Cookie: ")[1].split(";")[0];
@@ -101,7 +145,7 @@ public class HttpFileServerTest {
         assertEquals(200, request("GET", "/api/list", "", "Cookie: " + secureCookie + "\r\n").status());
 
         // Keep the old HTTPS cookie as a browser would when moving to HTTP.
-        server.close(); startServer(null); clientTls = null;
+        server.close(); startServer(port, null); clientTls = null;
         assertEquals(401, request("GET", "/api/list", "", "Cookie: " + secureCookie + "\r\n").status());
         Response plainLogin = post("/api/login", loginForm("alice", "secret"));
         assertEquals(200, plainLogin.status());

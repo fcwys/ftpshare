@@ -257,6 +257,7 @@
     <string name="http_port_invalid">请输入 1–65535 的端口号</string>
     <string name="http_network_invalid">无效的网段</string>
     <string name="http_service_start_error">无法启动HTTP服务：%1$s</string>
+    <string name="http_start_error_details">查看启动失败详情</string>
     <string name="http_account_stop_before_edit">请先停止HTTP服务再修改账户设置</string>
     <string name="http_account_login_mode_required">请先切换为登录模式再添加或修改用户</string>
     <string name="http_account_anonymous_reserved">匿名用户请通过“添加匿名用户”创建</string>
