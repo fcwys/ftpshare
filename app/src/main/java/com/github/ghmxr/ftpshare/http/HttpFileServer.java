@@ -42,6 +42,8 @@ public final class HttpFileServer implements Closeable {
     public final HttpTransferIdle transferIdle = new HttpTransferIdle();
     private final Config config;
     private final ServerSocket listener;
+    private final Thread acceptThread;
+    private final Object lifecycleLock = new Object();
     private final Set<Socket> clients = ConcurrentHashMap.newKeySet();
     private final Map<String, Session> sessions = new ConcurrentHashMap<>();
     private static final class Bundle {
@@ -82,11 +84,11 @@ public final class HttpFileServer implements Closeable {
         this.config = config;
         workers.allowCoreThreadTimeOut(true);
         ioWorkers.allowCoreThreadTimeOut(true);
+        acceptThread = new Thread(this::accept, "http-accept");
         listener = openListener(port, tls);
         try {
-            Thread thread = new Thread(this::accept, "http-accept");
-            thread.setDaemon(true);
-            thread.start();
+            acceptThread.setDaemon(true);
+            acceptThread.start();
         } catch (RuntimeException | Error e) {
             close();
             throw e;
@@ -122,23 +124,50 @@ public final class HttpFileServer implements Closeable {
         while (!closed) {
             try {
                 Socket socket = listener.accept();
-                socket.setSoTimeout(60_000);
-                socket.setTcpNoDelay(true);
-                clients.add(socket);
-                try { workers.execute(() -> handle(socket)); }
-                catch (RejectedExecutionException e) { clients.remove(socket); socket.close(); }
+                boolean dispatched = false;
+                try {
+                    synchronized (lifecycleLock) {
+                        if (closed) return;
+                        socket.setSoTimeout(60_000);
+                        socket.setTcpNoDelay(true);
+                        clients.add(socket);
+                        try {
+                            workers.execute(() -> handle(socket));
+                            dispatched = true;
+                        } catch (RejectedExecutionException ignored) { }
+                    }
+                } finally {
+                    if (!dispatched) {
+                        clients.remove(socket);
+                        socket.close();
+                    }
+                }
             } catch (IOException e) { if (!closed) close(); }
         }
     }
     @Override public void close() {
-        closed = true;
-        try { listener.close(); } catch (IOException ignored) { }
-        for (Socket socket : clients) try { socket.close(); } catch (IOException ignored) { }
-        workers.shutdownNow();
-        ioWorkers.shutdownNow();
-        sessions.clear();
-        bundles.clear();
-        synchronized (cacheLock) { listCache.clear(); thumbnailCache.clear(); thumbnailCacheBytes = 0; }
+        synchronized (lifecycleLock) {
+            if (!closed) {
+                closed = true;
+                try { listener.close(); } catch (IOException ignored) { }
+                for (Socket socket : clients) try { socket.close(); } catch (IOException ignored) { }
+                workers.shutdownNow();
+                ioWorkers.shutdownNow();
+                sessions.clear();
+                bundles.clear();
+                synchronized (cacheLock) { listCache.clear(); thumbnailCache.clear(); thumbnailCacheBytes = 0; }
+            }
+        }
+        // Closing the listener wakes accept(), but native socket cleanup may finish on that
+        // thread. Wait outside the lock so a racing accepted connection can also be closed.
+        if (Thread.currentThread() != acceptThread) {
+            boolean interrupted = false;
+            while (acceptThread.isAlive()) {
+                try { acceptThread.join(); }
+                catch (InterruptedException e) { interrupted = true; }
+            }
+            if (interrupted) Thread.currentThread().interrupt();
+        }
     }
     public static void validateNetworks(String networks) {
         if (networks.trim().isEmpty()) return;

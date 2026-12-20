@@ -85,6 +85,52 @@ public class HttpFileServerTest {
         }
         assertEquals(200, request("GET", "/api/list", "", "").status());
     }
+    @Test(timeout = 30000) public void concurrentCloseReleasesConnectionsBeforeRebinding() throws Exception {
+        int port = server.port();
+        java.util.concurrent.ExecutorService closers = java.util.concurrent.Executors.newFixedThreadPool(2);
+        try {
+            for (int attempt = 0; attempt < 12; attempt++) {
+                assertEquals(200, request("GET", "/api/list", "", "").status());
+                try (Socket active = new Socket("127.0.0.1", port)) {
+                    active.setSoTimeout(2000);
+                    active.getOutputStream().write("GET / HTTP/1.1\r\nHost: localhost\r\n".getBytes(StandardCharsets.US_ASCII));
+                    HttpFileServer previous = server;
+                    java.util.concurrent.CountDownLatch ready = new java.util.concurrent.CountDownLatch(2);
+                    java.util.concurrent.CountDownLatch go = new java.util.concurrent.CountDownLatch(1);
+                    java.util.concurrent.Callable<Void> close = () -> {
+                        ready.countDown();
+                        go.await();
+                        previous.close();
+                        return null;
+                    };
+                    java.util.concurrent.Future<Void> first = closers.submit(close);
+                    java.util.concurrent.Future<Void> second = closers.submit(close);
+                    assertTrue(ready.await(5, java.util.concurrent.TimeUnit.SECONDS));
+                    go.countDown();
+                    first.get(5, java.util.concurrent.TimeUnit.SECONDS);
+                    second.get(5, java.util.concurrent.TimeUnit.SECONDS);
+                    try { assertEquals(-1, active.getInputStream().read()); }
+                    catch (SocketException expected) { /* A reset also confirms closure. */ }
+                    startServer(port, null);
+                }
+            }
+            assertEquals(200, request("GET", "/api/list", "", "").status());
+        } finally {
+            closers.shutdownNow();
+        }
+    }
+    @Test(timeout = 10000) public void closePreservesInterruptAndReleasesPort() throws Exception {
+        int port = server.port();
+        Thread.currentThread().interrupt();
+        try {
+            server.close();
+            assertTrue(Thread.currentThread().isInterrupted());
+        } finally {
+            Thread.interrupted();
+        }
+        startServer(port, null);
+        assertEquals(200, request("GET", "/api/list", "", "").status());
+    }
     private static class Response {
         String header;
         byte[] body;
