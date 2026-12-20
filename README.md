@@ -30,11 +30,31 @@ HTTP 与 FTP 使用独立账户，可为用户配置共享目录和上传权限�
 
 HTTP 账户设置与 FTP 的模式一致：匿名模式仅启用该模式的匿名用户，不能添加普通用户；登录模式可添加多个普通用户和一个匿名用户，分别设置共享目录及上传权限。切换模式会保留已有账户；登录模式下添加或删除匿名用户不会切换模式。
 
+### 在线文件预览
+
+在 HTTP 服务页面开启“启用文档在线预览”后，网页中受支持文件的右键菜单会显示“预览”。所有预览库、字体、Worker 和 WASM 均随应用提供，无需连接外网或加载 CDN。
+
+| 类型 | 常见格式 |
+| --- | --- |
+| Office / OpenDocument | Word、Excel、PowerPoint，含 `doc/docx`、`xls/xlsx`、`ppt/pptx`、`odt/ods/odp` 等 |
+| WPS | `wps/wpt`、`et/ett`、`dps/dpt`，按实际 Office 文件容器兼容识别 |
+| PDF / OFD | `pdf`、`ofd` |
+| Markdown、代码与文本 | Markdown（含 Mermaid）、常见代码、JSON/XML、配置文件、日志及字幕文本等 |
+| 邮件 | `eml`、`msg` |
+| 绘图与思维导图 | Draw.io（`drawio/dio`）、Excalidraw、XMind |
+| CAD | `dwg`、`dxf`，支持图层开关、缩放及适应视图 |
+
+图片和视频继续使用网页内置预览。预览能力受文件版本与内容影响，WPS 私有格式、加密文件和部分复杂排版或 CAD 图元可能无法完整显示，可下载后使用原生软件打开。
+
+目录地址使用 `/?path=Documents/Work`，支持复制链接直达、刷新保留目录及浏览器前进后退；目录不存在时返回共享主目录。
+
+注：文件预览使用了开源库[File Viewer](https://github.com/flyfish-dev/file-viewer)，感谢原作者！
+
 ## 本地构建
 
 ### 构建环境准备
 
-所有脚本统一放在项目根目录的 `scripts/` 中。以下命令均在项目根目录运行；Windows x64 使用 PowerShell 5.1 或更高版本，Linux x64（glibc）、macOS Intel / Apple Silicon 使用 Bash。Shell 环境准备脚本还需要 Python 3.9 或更高版本；Windows 请使用 `.ps1`，无需安装 Bash 或 Python。
+环境准备、构建及签名脚本统一放在项目根目录的 `scripts/` 中；前端构建工程、依赖和本地辅助工具放在 `.buildenv/`，不提交到 Git。以下命令均在项目根目录运行；Windows x64 使用 PowerShell 5.1 或更高版本，Linux x64（glibc）、macOS Intel / Apple Silicon 使用 Bash。Shell 环境准备脚本还需要 Python 3.9 或更高版本；Windows 请使用 `.ps1`，无需安装 Bash 或 Python。
 
 | 组件 | 版本及用途 | 项目内路径 | 官方下载入口 |
 | --- | --- | --- | --- |
@@ -56,12 +76,15 @@ ftpshare/
 │   ├── preEnvs.sh                 # Linux / macOS：下载并配置环境
 │   ├── build-local.ps1            # Windows：测试及构建
 │   ├── build-local.sh             # Linux / macOS：测试及构建
+│   ├── build-file-viewer.mjs       # 重新生成离线预览资源
 │   ├── sign-apk.ps1               # Windows：对齐、签名及验证
 │   └── sign-apk.sh                # Linux / macOS：对齐、签名及验证
 ├── .buildenv/                     # 本地工具、缓存及签名临时文件
 │   ├── jdk-17.0.12/
 │   ├── gradle-9.9.4/
 │   ├── downloads/                 # 通过校验的安装包缓存
+│   ├── file-viewer-build/         # 本地前端工程、依赖配置及 node_modules
+│   ├── file-viewer-tools/         # 本地预览测试及体积测量工具
 │   ├── .gradle-user/              # Gradle 依赖及用户缓存
 │   ├── .gradle-local/             # 项目 Gradle 缓存
 │   └── .android-sdk/
@@ -81,6 +104,7 @@ ftpshare/
 | --- | --- | --- |
 | `scripts/preEnvs.ps1` / `scripts/preEnvs.sh` | 准备编译环境 | 下载缺少的工具、校验压缩包、安装 SDK 组件、配置相对 SDK 路径；交互确认 SDK 许可 |
 | `scripts/build-local.ps1` / `scripts/build-local.sh` | 本地构建 | 执行 `testDebugUnitTest`、`assembleDebug`、`assembleRelease` |
+| `scripts/build-file-viewer.mjs` | 前端预览资源构建 | 使用 `.buildenv/file-viewer-build/` 内的本地工程，生成离线资源 |
 | `scripts/sign-apk.ps1` / `scripts/sign-apk.sh` | 自有证书签名 | 先构建 Release APK，再对齐、签名及验证；指定现有 APK 时跳过构建 |
 
 `.buildenv/`、APK 和签名证书已在 `.gitignore` 中排除。`local.properties` 只配置 SDK 路径，不要写入证书或密码。脚本仅为自身及子进程设置环境变量，不修改系统环境变量。
@@ -142,6 +166,20 @@ FTPSHARE_JAVA_HOME='/path/to/jdk-17' bash scripts/build-local.sh
 不传任务时同时生成 Debug 和 Release 包；传入自定义任务时替换默认任务列表。Gradle 选项也通过同一方式传入，例如 PowerShell 使用 `-GradleArguments @('assembleDebug', '--offline')`，Bash 使用 `bash scripts/build-local.sh assembleDebug --offline`。离线构建要求依赖已缓存。
 
 准备脚本的 Gradle 版本来自 Wrapper；构建脚本当前固定使用 `.buildenv/gradle-9.9.4`。以后升级 Gradle 时，需同步更新 Wrapper、两套构建脚本和本节说明。
+
+### 前端预览资源构建（可选）
+
+普通 Android 构建直接打包 `app/src/main/assets/http/` 中已提交的网页及离线预览资源，无需 Node.js 或重新构建前端。
+
+仅修改预览库或裁剪格式时，需要 Node.js 20.19+ 或 22.12+，并在 `.buildenv/file-viewer-build/` 中准备本地前端工程（`entry.js`、`build.mjs`、`formats.mjs`、`extra-renderers.mjs`、`package.json` 和 `package-lock.json`）。该工程不随 Git 仓库分发，需自行保留。
+
+```bash
+node scripts/build-file-viewer.mjs
+# 本地依赖完整且与锁文件一致时，可复用已安装依赖
+node scripts/build-file-viewer.mjs --reuse-installed
+```
+
+首次安装依赖需要联网，构建后的预览完全离线。生成的 `app/src/main/assets/http/file-viewer/3.4.2/` 和 `preview-formats.js` 需要随应用代码提交；源码、依赖及缓存保留在已忽略的 `.buildenv/`。随后使用 `scripts/build-local.ps1` 或 `scripts/build-local.sh` 构建 APK。
 
 ### 3. 使用自有证书签名 Release
 
@@ -264,6 +302,12 @@ HTTP uses separate accounts with shared folders and upload permissions. Anonymou
 
 HTTP account modes follow FTP: anonymous mode only enables its own anonymous user and does not allow adding regular users. Login mode supports multiple regular users and one anonymous user, each with a shared folder and upload permission. Switching modes preserves saved accounts; adding or deleting a login-mode anonymous user does not change the mode.
 
+### Offline document preview
+
+Enable document preview on the HTTP service screen to show **Preview** for supported files in the web context menu. Supported types include Office/OpenDocument, Office-compatible WPS files, PDF, OFD, Markdown/Mermaid, code/text, EML/MSG email, Draw.io, Excalidraw, XMind and DWG/DXF CAD drawings. All libraries, fonts, Workers and WASM are bundled locally; no CDN or internet connection is required. Private WPS formats, encrypted files and complex layouts or CAD entities may render incompletely; download the original when needed. Images and videos retain their built-in preview.
+
+Directory URLs such as `/?path=Documents/Work` support direct links, refresh and browser back/forward. Missing folders return to the shared root.
+
 ## Local build
 
 Run commands from the project root. Scripts live in `scripts/`. Windows x64 requires PowerShell 5.1 or later. Linux x64 (glibc) and macOS Intel / Apple Silicon use Bash; environment preparation also requires Python 3.9 or later.
@@ -278,6 +322,10 @@ Run commands from the project root. Scripts live in `scripts/`. Windows x64 requ
 Preparation installs JDK 17.0.12, Gradle 9.9.4, Command-line Tools 19.0, SDK Platform 36, Build Tools 36.0.0 and Platform Tools under `.buildenv/`. It verifies downloaded archives, reuses installed tools and download caches, and sets `sdk.dir=.buildenv/.android-sdk` in `local.properties` while preserving other entries. System environment variables are not changed. Review and accept SDK licences when prompted; automatic acceptance is available with `-AcceptLicenses` / `--accept-licenses` after agreeing to them. The first build needs internet access to resolve project dependencies.
 
 Build outputs are `app/build/outputs/apk/debug/app-debug.apk` and `app/build/outputs/apk/release/app-release-unsigned.apk`. Put your own `app.keystore` in the project root before signing; passwords are entered interactively. To sign an existing APK without rebuilding, pass `-ApkPath` / `--apk-path`. Use `-KeystorePath` / `--keystore-path` for another keystore, `-OutputPath` / `--output-path` for another output, and `-SameKeyPassword` / `--same-key-password` when the two passwords match. The default signed Release output is `app/build/outputs/apk/release/app-release-signed.apk`; existing outputs are rejected. Signing temporary files are cleaned up under `.buildenv`. Tools, APKs and signing keys are excluded from Git.
+
+### Rebuilding preview assets (optional)
+
+Normal Android builds use the committed assets and require no Node.js. To rebuild the preview bundle, use Node.js 20.19+ or 22.12+ and keep the local frontend project, package manifest, lockfile and dependencies in `.buildenv/file-viewer-build/`. This local project is excluded from Git and must be preserved separately. Run `node scripts/build-file-viewer.mjs` from the project root; add `--reuse-installed` to reuse installed dependencies. Initial dependency installation requires internet access; previewing built assets works offline. Commit the generated `app/src/main/assets/http/file-viewer/3.4.2/` and `preview-formats.js`, then build the APK with the existing `scripts/build-local` script. Only environment, build and signing scripts belong in `scripts/`; local test and size-comparison tools live in `.buildenv/file-viewer-tools/`.
 
 About external calls to the FTP service:
 
@@ -318,4 +366,3 @@ In Tasker, choose Service as the target, package `com.github.ghmxr.ftpshare`, an
 	<img src="./preview/ftpshare_3.jpg" alt="avator" title="" width="200"/>
 	<img src="./preview/ftpshare_4.jpg" alt="avator" title="" width="200"/>
 </div>
-

@@ -385,7 +385,7 @@ body.sidebar-collapsed #preview-sidebar{display:grid}
 /* 输入、拖拽与传输 */
 #file-input,#folder-input{position:fixed;left:-9999px;top:-9999px;opacity:0}
 #drop-overlay{position:fixed;inset:0;z-index:190;background:#2997ff26;border:4px solid var(--blue);border-radius:12px;pointer-events:none}
-#move-overlay{position:fixed;z-index:140;background:#2997ff26;border:4px solid var(--blue);border-radius:12px;pointer-events:none}
+.file-row.drop-target{background:var(--active)!important;outline:2px solid var(--blue);outline-offset:-2px;border-radius:8px}
 #drag-ghost{position:fixed;left:2000%;top:200%;z-index:-1;display:none;flex-direction:column;gap:4px;opacity:.95;pointer-events:none}
 .drag-ghost-count{width:fit-content;padding:3px 8px;border-radius:999px;background:#e32400;color:#fff;font-size:14px;font-weight:500;line-height:17px;box-shadow:0 5px 10px #00000029}
 .drag-ghost-cards{position:relative;width:200px;height:36px}

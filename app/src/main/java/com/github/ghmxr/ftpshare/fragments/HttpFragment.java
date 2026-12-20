@@ -45,6 +45,7 @@ public final class HttpFragment extends Fragment {
                         .setSingleChoiceItems(new String[]{getString(R.string.http_view_list), getString(R.string.http_view_grid)}, settings.defaultView().equals("grid") ? 1 : 0, (dialog, which) -> {
                             stopForChange(); settings.prefs.edit().putString("view", which == 1 ? "grid" : "list").apply(); dialog.dismiss(); rebuild();
                         }).setNegativeButton(R.string.dialog_button_cancel, null).show());
+        settingCheck(getString(R.string.http_document_preview), getString(R.string.http_document_preview_summary), "document_preview", true);
         settingCheck(getString(R.string.http_thumbnails), getString(R.string.http_thumbnails_summary), "thumbnails", true);
         settingCheck(getString(R.string.http_zip_download), getString(R.string.http_zip_summary), "zip", true);
         CheckBox https = new CheckBox(requireContext()); https.setChecked(settings.https());

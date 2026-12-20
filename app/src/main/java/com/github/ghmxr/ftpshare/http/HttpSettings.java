@@ -22,6 +22,7 @@ public final class HttpSettings implements HttpFileServer.Config {
     public boolean https() { return prefs.getBoolean("https", false); }
     public String scheme() { return https() ? "https" : "http"; }
     @Override public boolean thumbnailsEnabled() { return prefs.getBoolean("thumbnails", true); }
+    @Override public boolean documentPreviewEnabled() { return prefs.getBoolean("document_preview", true); }
     public javax.net.ssl.SSLContext tlsContext() throws Exception {
         if (!https()) return null;
         String certificate = prefs.getString("tls_certificate", ""), key = prefs.getString("tls_key", "");

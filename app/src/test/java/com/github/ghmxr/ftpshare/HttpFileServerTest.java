@@ -18,7 +18,7 @@ public class HttpFileServerTest {
     private HttpFileServer server;
     private File root;
     private File userRoot;
-    private volatile boolean anonymous = true, upload, zip = true, thumbnails = true;
+    private volatile boolean anonymous = true, upload, zip = true, thumbnails = true, documentPreview = true, realAssets;
     private final java.util.concurrent.atomic.AtomicInteger loginChecks = new java.util.concurrent.atomic.AtomicInteger();
     private String loginName = "alice", loginPassword = "secret";
     private String networks = "";
@@ -42,12 +42,66 @@ public class HttpFileServerTest {
             public boolean zipEnabled() { return zip; }
             public String defaultView() { return "list"; }
             public boolean thumbnailsEnabled() { return thumbnails; }
-            public InputStream asset(String name) { return new ByteArrayInputStream("page".getBytes(StandardCharsets.UTF_8)); }
+            public boolean documentPreviewEnabled() { return documentPreview; }
+            public InputStream asset(String name) throws IOException {
+                return realAssets ? new FileInputStream(new File("src/main/assets/http", name)) : new ByteArrayInputStream("page".getBytes(StandardCharsets.UTF_8));
+            }
             public String locations(String scope) { return locationStore.getOrDefault(scope, "[]"); }
             public void saveLocations(String scope, String json) { locationStore.put(scope, json); }
         };
     }
     @After public void stop() { if (server != null) server.close(); }
+    @Test public void documentPreviewUsesAuthenticatedRootAndSupportsRange() throws Exception {
+        Files.write(new File(root, "report.docx").toPath(), "document".getBytes(StandardCharsets.UTF_8));
+        assertTrue(request("GET", "/api/list", "", "").text().contains("\"documentPreview\":true"));
+        Response document = request("GET", "/api/document?path=report.docx", "", "Range: bytes=2-4\r\n");
+        assertEquals(206, document.status());
+        assertEquals("cum", document.text());
+        assertTrue(document.header.contains("Content-Disposition: attachment"));
+        assertTrue(document.header.contains("application/octet-stream"));
+        assertEquals(200, request("HEAD", "/api/document?path=report.docx", "", "").status());
+        assertEquals(400, request("GET", "/api/document?path=../outside.docx", "", "").status());
+        anonymous = false;
+        assertEquals(401, request("GET", "/api/document?path=report.docx", "", "").status());
+    }
+    @Test public void disablingDocumentPreviewBlocksResourcesAndSource() throws Exception {
+        Files.write(new File(root, "report.pdf").toPath(), new byte[]{1});
+        documentPreview = false;
+        assertTrue(request("GET", "/api/list", "", "").text().contains("\"documentPreview\":false"));
+        for (String path : new String[]{"/api/document?path=report.pdf", "/preview.html", "/file-viewer/3.4.2/wasm/cad/libredwg-web.wasm"})
+            assertEquals(path, 403, request("GET", path, "", "").status());
+        assertEquals(200, request("GET", "/api/download?path=report.pdf", "", "").status());
+    }
+    @Test public void vendorAssetsAreLocalStreamedAndRestrictedToPinnedTree() throws Exception {
+        realAssets = true;
+        Response script = request("GET", "/file-viewer/3.4.2/viewer.js", "", "");
+        assertEquals(200, script.status());
+        assertTrue(script.header.contains("text/javascript"));
+        assertTrue(script.header.contains("immutable"));
+        assertFalse(script.header.contains("Content-Length:"));
+        assertEquals(404, request("GET", "/file-viewer/3.4.2/../package.json", "", "").status());
+        assertEquals(404, request("GET", "/file-viewer/3.4.2/missing.js", "", "").status());
+        Response preview = request("GET", "/preview.html", "", "");
+        assertEquals(200, preview.status());
+        assertTrue(preview.header.contains("connect-src 'self' blob:"));
+        assertTrue(preview.header.contains("'wasm-unsafe-eval'"));
+        String etag = Arrays.stream(preview.header.split("\r\n")).filter(h -> h.startsWith("ETag:")).findFirst().get().substring(6);
+        Response cached = request("GET", "/preview.html", "", "If-None-Match: " + etag + "\r\n");
+        assertEquals(304, cached.status());
+        assertTrue(cached.header.contains("connect-src 'self' blob:"));
+    }
+    @Test public void offlineDocumentPreviewInBrowser() throws Exception {
+        Assume.assumeTrue("Run .buildenv/file-viewer-tools/test-file-viewer.ps1 to enable browser checks", "1".equals(System.getenv("FTPSHARE_PREVIEW_BROWSER_TEST")));
+        upload = true;
+        realAssets = true;
+        File bridge = new File(System.getenv("FTPSHARE_PREVIEW_BROWSER_BRIDGE"));
+        Files.write(bridge.toPath(), ("http://127.0.0.1:" + server.port() + "\n" + root.getAbsolutePath()).getBytes(StandardCharsets.UTF_8));
+        File result = new File(bridge.getPath() + ".result");
+        long deadline = System.currentTimeMillis() + 240_000;
+        while (!result.isFile() && System.currentTimeMillis() < deadline) Thread.sleep(100);
+        assertTrue("Browser test timeout", result.isFile());
+        assertEquals("Browser checks", "0", new String(Files.readAllBytes(result.toPath()), StandardCharsets.UTF_8).trim());
+    }
     @Test public void independentListenersRemainAvailable() throws Exception {
         try (HttpFileServer other = new HttpFileServer(0, config())) {
             assertNotEquals(server.port(), other.port());
@@ -327,6 +381,24 @@ public class HttpFileServerTest {
         assertEquals(200, request("GET", "/api/media?path=empty.mp4", "", "").status());
         assertEquals(416, request("GET", "/api/media?path=empty.mp4", "", "Range: bytes=0-\r\n").status());
     }
+    @Test public void svgMediaSupportsPreviewWithAnIsolatedPolicy() throws Exception {
+        String svg = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 120 80\"><rect width=\"120\" height=\"80\" fill=\"red\"/></svg>";
+        Files.write(new File(root, "drawing.SVG").toPath(), svg.getBytes(StandardCharsets.UTF_8));
+        Response response = request("GET", "/api/media?path=drawing.SVG", "", "");
+        assertEquals(200, response.status());
+        assertEquals(svg, response.text());
+        assertTrue(response.header.contains("Content-Type: image/svg+xml"));
+        assertTrue(response.header.contains("Content-Disposition: inline"));
+        assertTrue(response.header.contains("Content-Security-Policy: sandbox; default-src 'none'; script-src 'none'"));
+        Response head = request("HEAD", "/api/media?path=drawing.SVG", "", "");
+        assertEquals(200, head.status());
+        assertEquals(0, head.body.length);
+        assertTrue(head.header.contains("Content-Security-Policy: sandbox;"));
+        Response range = request("GET", "/api/media?path=drawing.SVG", "", "Range: bytes=0-3\r\n");
+        assertEquals(206, range.status());
+        assertEquals("<svg", range.text());
+        assertTrue(range.header.contains("Content-Security-Policy: sandbox;"));
+    }
     @Test public void mediaUsesAccountRootAndRejectsNonMedia() throws Exception {
         Files.write(new File(root, "photo.png").toPath(), new byte[]{1,2,3});
         Files.write(new File(root, "script.html").toPath(), "<script>alert(1)</script>".getBytes(StandardCharsets.UTF_8));
@@ -340,6 +412,19 @@ public class HttpFileServerTest {
         Response login = request("POST", "/api/login", loginForm("alice", "secret"), "X-FTPShare: 1\r\n");
         String cookie = login.header.split("Set-Cookie: ")[1].split(";")[0];
         assertEquals(404, request("GET", "/api/media?path=photo.png", "", "Cookie: " + cookie + "\r\n").status());
+    }
+    @Test public void putUploadIsRejectedWhilePostPreservesBinaryContent() throws Exception {
+        upload = true;
+        byte[] data = new byte[]{0, 1, (byte) 0x80, (byte) 0xff, 13, 10};
+        File target = new File(root, "binary.bin");
+        String path = "/api/upload?path=binary.bin";
+        assertEquals(405, request("PUT", path, data, "X-FTPShare: 1\r\n").status());
+        assertFalse(target.exists());
+        assertEquals(200, request("POST", path, data, "X-FTPShare: 1\r\n").status());
+        assertArrayEquals(data, Files.readAllBytes(target.toPath()));
+        assertEquals(405, request("PUT", path + "&conflict=replace", new byte[]{2}, "X-FTPShare: 1\r\n").status());
+        assertArrayEquals(data, Files.readAllBytes(target.toPath()));
+        assertEquals(1, root.list().length);
     }
     @Test public void creationRequiresUploadAndDoesNotReplaceExistingItems() throws Exception {
         assertEquals(403, request("POST", "/api/mkdir?exclusive=1&path=folder", "", "X-FTPShare: 1\r\n").status());

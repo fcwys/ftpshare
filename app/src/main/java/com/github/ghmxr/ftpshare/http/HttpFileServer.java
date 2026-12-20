@@ -30,6 +30,7 @@ public final class HttpFileServer implements Closeable {
         boolean zipEnabled();
         String defaultView();
         default boolean thumbnailsEnabled() { return true; }
+        default boolean documentPreviewEnabled() { return true; }
         InputStream asset(String name) throws IOException;
         default String locations(String scope) { return "[]"; }
         default void saveLocations(String scope, String json) { }
@@ -238,12 +239,11 @@ public final class HttpFileServer implements Closeable {
                 URI uri = URI.create(request[1]);
                 String path = uri.getPath();
                 Map<String, String> query = query(uri.getRawQuery());
-                boolean post = method.equals("POST"), put = method.equals("PUT");
-                boolean uploadRequest = path.equals("/api/upload") && (post || put);
-                if (!post && !put && !method.equals("GET") && !(method.equals("HEAD") && (path.equals("/api/media") || path.equals("/api/download")))) throw new Failure(405, "方法不支持");
-                if (put && !uploadRequest) throw new Failure(405, "方法不支持");
+                boolean post = method.equals("POST");
+                boolean uploadRequest = path.equals("/api/upload") && post;
+                if (!post && !method.equals("GET") && !(method.equals("HEAD") && (path.equals("/api/media") || path.equals("/api/download") || path.equals("/api/document") || path.startsWith("/file-viewer/3.4.2/")))) throw new Failure(405, "方法不支持");
                 if (headers.containsKey("transfer-encoding")) throw new Failure(400, "需要 Content-Length");
-                if ((post || put) && !"1".equals(headers.get("x-ftpshare"))) throw new Failure(403, "请求验证失败");
+                if (post && !"1".equals(headers.get("x-ftpshare"))) throw new Failure(403, "请求验证失败");
                 // Separate names prevent an old Secure cookie from blocking HTTP logins.
                 boolean secure = connection instanceof javax.net.ssl.SSLSocket;
                 String cookieName = secure ? "ftpshares" : "ftpshare";
@@ -273,22 +273,38 @@ public final class HttpFileServer implements Closeable {
                 } else if (path.equals("/api/logout") && post) {
                     sessions.remove(token);
                     respond(out, started, 200, "{}", "Set-Cookie: " + cookiePrefix + "; Max-Age=0" + cookieAttributes + "\r\n");
-                } else if (method.equals("GET") && (path.equals("/") || path.equals("/app.js") || path.equals("/style.css") || path.equals("/favicon.ico"))) {
+                } else if ((method.equals("GET") || method.equals("HEAD")) && path.startsWith("/file-viewer/3.4.2/")) {
+                    if (!config.documentPreviewEnabled()) throw new Failure(403, "文档在线预览未启用");
+                    // Serve only the pinned vendor tree. Stream large engines without
+                    // retaining raw and gzip copies of every asset in Android memory.
+                    if (!path.matches("/file-viewer/3\\.4\\.2/(?:[A-Za-z0-9_@+.,() -]+/)*[A-Za-z0-9_@+.,() -]+")
+                            || Arrays.asList(path.split("/")).contains("..") || Arrays.asList(path.split("/")).contains("."))
+                        throw new Failure(404, "资源不存在");
+                    InputStream resource;
+                    try { resource = config.asset(path.substring(1)); }
+                    catch (IOException e) { throw new Failure(404, "资源不存在"); }
+                    try (InputStream data = resource) {
+                        head(out, started, 200, assetType(path), -1, "Cache-Control: public, max-age=31536000, immutable\r\n" + viewerAssetPolicy(path));
+                        if (!method.equals("HEAD")) copy(data, out, -1);
+                    }
+                } else if (method.equals("GET") && (path.equals("/") || path.equals("/app.js") || path.equals("/style.css") || path.equals("/scrollbars.css") || path.equals("/favicon.ico") || path.equals("/preview-formats.js") || path.equals("/preview.html") || path.equals("/document-preview.js") || path.equals("/document-preview.css"))) {
+                    if ((path.equals("/preview.html") || path.startsWith("/document-preview.")) && !config.documentPreviewEnabled()) throw new Failure(403, "文档在线预览未启用");
                     String asset = path.equals("/") ? "index.html" : path.substring(1);
-                    String type = asset.endsWith(".js") ? "text/javascript; charset=utf-8" : asset.endsWith(".css") ? "text/css; charset=utf-8" : asset.endsWith(".ico") ? "image/x-icon" : "text/html; charset=utf-8";
+                    String type = assetType(asset);
                     StaticAsset entry = staticAsset(asset);
                     boolean compressed = headers.getOrDefault("accept-encoding", "").matches(".*\\bgzip\\b.*") && !headers.get("accept-encoding").contains("gzip;q=0");
                     byte[] data = compressed ? entry.gzip : entry.data;
                     String etag = "\"" + entry.digest + (compressed ? "-gzip" : "") + "\"";
                     String policy = !asset.equals("index.html") && entry.digest.equals(query.get("v")) ? "public, max-age=31536000, immutable" : "public, no-cache";
                     String caching = "Cache-Control: " + policy + "\r\nVary: Accept-Encoding\r\nETag: " + etag + "\r\n" + (compressed ? "Content-Encoding: gzip\r\n" : "");
+                    if (asset.equals("preview.html")) caching += previewPolicy();
                     if (etag.equals(headers.get("if-none-match"))) head(out, started, 304, type, -1, caching);
                     else { head(out, started, 200, type, data.length, caching); out.write(data); }
                 } else {
                     Session session = sessions.get(token);
                     User user = session == null ? config.anonymous() : session.user;
                     if (user == null) throw new Failure(401, "请登录后访问");
-                    if (((path.equals("/api/download") || path.equals("/api/media")) && !post) || (path.equals("/api/bundle") && !post) || uploadRequest) {
+                    if (((path.equals("/api/download") || path.equals("/api/media") || path.equals("/api/document")) && !post) || (path.equals("/api/bundle") && !post) || uploadRequest) {
                         transferIdle.begin(); transferring = true;
                     }
                     File root = user.root.getCanonicalFile();
@@ -305,7 +321,7 @@ public final class HttpFileServer implements Closeable {
                         String json = "{\"user\":" + quote(user.name)
                                 + ",\"scope\":" + quote(user.name + ":" + Integer.toHexString(root.getPath().hashCode()))
                                 + ",\"upload\":" + user.upload + ",\"zip\":" + config.zipEnabled()
-                                + ",\"defaultView\":" + quote(config.defaultView()) + ",\"thumbnails\":" + config.thumbnailsEnabled() + ",\"files\":" + filesJson + "}";
+                                + ",\"defaultView\":" + quote(config.defaultView()) + ",\"thumbnails\":" + config.thumbnailsEnabled() + ",\"documentPreview\":" + config.documentPreviewEnabled() + ",\"files\":" + filesJson + "}";
                         respond(out, started, 200, json, "");
                     } else if (path.equals("/api/bundle") && post) {
                         if (!config.zipEnabled()) throw new Failure(403, "ZIP 打包下载未开启");
@@ -380,6 +396,11 @@ public final class HttpFileServer implements Closeable {
                                 return null;
                             });
                         } else streamDownload(file,method,headers,out,started,disposition);
+                    } else if (path.equals("/api/document") && !post) {
+                        if (!config.documentPreviewEnabled()) throw new Failure(403, "文档在线预览未启用");
+                        if (!file.isFile()) throw new Failure(404, "文件不存在");
+                        // Fetch as bytes, never execute uploaded HTML/SVG in our origin.
+                        streamDownload(file, method, headers, out, started, "Content-Disposition: attachment\r\n");
                     } else if (path.equals("/api/media") && !post) {
                         if (!file.isFile()) throw new Failure(404, "文件不存在");
                         String type = mediaType(file.getName());
@@ -407,6 +428,8 @@ public final class HttpFileServer implements Closeable {
                         }
                         long count = Math.max(0, end - start + 1);
                         String extra = "Accept-Ranges: bytes\r\nContent-Disposition: inline\r\n"
+                                // Also isolate SVG when the media URL is opened directly.
+                                + (type.equals("image/svg+xml") ? "Content-Security-Policy: sandbox; default-src 'none'; script-src 'none'; style-src 'unsafe-inline'; img-src data:; frame-ancestors 'none'; base-uri 'none'\r\n" : "")
                                 + (partial ? "Content-Range: bytes " + start + "-" + end + "/" + total + "\r\n" : "");
                         try (FileInputStream data = new FileInputStream(file)) {
                             data.getChannel().position(start);
@@ -664,6 +687,7 @@ public final class HttpFileServer implements Closeable {
         switch (extension) {
             case "jpg": case "jpeg": case "jpe": return "image/jpeg";
             case "png": return "image/png";
+            case "svg": return "image/svg+xml";
             case "gif": return "image/gif";
             case "webp": return "image/webp";
             case "avif": return "image/avif";
@@ -804,7 +828,7 @@ public final class HttpFileServer implements Closeable {
         started[0] = true;
         String headers = "HTTP/1.1 " + status + " " + (status == 200 ? "OK" : status == 206 ? "Partial Content" : status == 304 ? "Not Modified" : status == 416 ? "Range Not Satisfiable" : "Error") + "\r\nContent-Type: " + type
                 + "\r\nConnection: close\r\n" + (extra.contains("Cache-Control:") ? "" : "Cache-Control: no-store\r\n") + "X-Content-Type-Options: nosniff\r\n"
-                + "Content-Security-Policy: default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'\r\n"
+                + (extra.contains("Content-Security-Policy:") ? "" : "Content-Security-Policy: default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'\r\n")
                 + (length >= 0 ? "Content-Length: " + length + "\r\n" : "") + extra + "\r\n";
         out.write(headers.getBytes(StandardCharsets.UTF_8));
     }
@@ -812,6 +836,34 @@ public final class HttpFileServer implements Closeable {
         byte[] bytes = json.getBytes(StandardCharsets.UTF_8);
         head(out, started, status, "application/json; charset=utf-8", bytes.length, extra);
         out.write(bytes);
+    }
+    private static String viewerAssetPolicy(String path) {
+        // Emscripten's LibreDWG bindings generate JS call adapters inside this
+        // dedicated module Worker. Keep eval confined to this pinned entry;
+        // the preview page and every other Worker retain the stricter policy.
+        if (path.equals("/file-viewer/3.4.2/wasm/cad/0.8.5/dwg-worker.js"))
+            return "Content-Security-Policy: default-src 'none'; script-src 'self' 'unsafe-eval'; connect-src 'self'; worker-src 'none'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'\r\n";
+        return previewPolicy().replace("frame-ancestors 'none'", "frame-ancestors 'self'");
+    }
+    private static String previewPolicy() {
+        // Inline styles and local Workers/WASM are required by the viewer. No
+        // external HTTP(S) origin is allowed, including links inside documents.
+        return "Content-Security-Policy: default-src 'none'; script-src 'self' blob: 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data: blob:; connect-src 'self' blob:; worker-src 'self' blob: data:; media-src 'self' blob: data:; frame-src 'self' blob:; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'\r\n";
+    }
+    private static String assetType(String name) {
+        if (name.endsWith(".js") || name.endsWith(".mjs")) return "text/javascript; charset=utf-8";
+        if (name.endsWith(".css")) return "text/css; charset=utf-8";
+        if (name.endsWith(".html")) return "text/html; charset=utf-8";
+        if (name.endsWith(".wasm")) return "application/wasm";
+        if (name.endsWith(".json")) return "application/json; charset=utf-8";
+        if (name.endsWith(".woff2")) return "font/woff2";
+        if (name.endsWith(".woff")) return "font/woff";
+        if (name.endsWith(".ttf")) return "font/ttf";
+        if (name.endsWith(".otf")) return "font/otf";
+        if (name.endsWith(".svg")) return "image/svg+xml";
+        if (name.endsWith(".png")) return "image/png";
+        if (name.endsWith(".ico")) return "image/x-icon";
+        return "application/octet-stream";
     }
     private static final class StaticAsset {
         final byte[] data, gzip;
@@ -834,7 +886,7 @@ public final class HttpFileServer implements Closeable {
         byte[] bytes = data.toByteArray();
         if (name.equals("index.html")) {
             String html = new String(bytes,StandardCharsets.UTF_8);
-            for (String resource : new String[]{"app.js","style.css"}) html = html.replace("\"/"+resource+"\"", "\"/"+resource+"?v="+staticAsset(resource).digest+"\"");
+            for (String resource : new String[]{"app.js","style.css","scrollbars.css","preview-formats.js"}) html = html.replace("\"/"+resource+"\"", "\"/"+resource+"?v="+staticAsset(resource).digest+"\"");
             bytes = html.getBytes(StandardCharsets.UTF_8);
         }
         cached = new StaticAsset(bytes); staticAssets.put(name, cached); return cached;

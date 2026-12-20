@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>预览 - FTP Share</title>
+<link rel="icon" href="/favicon.ico">
+<link rel="stylesheet" href="/scrollbars.css">
+<link rel="stylesheet" href="/document-preview.css">
+<script src="/preview-formats.js" defer></script>
+<script src="/document-preview.js" type="module"></script>
+</head>
+<body>
+<header id="preview-toolbar">
+  <strong id="filename"></strong>
+  <div id="preview-tools">
+    <span id="code-summary" hidden></span>
+    <button id="pdf-sidebar" type="button" aria-label="文档目录" aria-pressed="false" hidden>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></svg>
+    </button>
+    <form id="pdf-pages" class="tool-group" hidden>
+      <button id="pdf-previous" type="button" aria-label="上一页">‹</button>
+      <input id="pdf-page" type="number" min="1" value="1" aria-label="页码">
+      <span>/ <output id="pdf-page-count">0</output></span>
+      <button id="pdf-next" type="button" aria-label="下一页">›</button>
+    </form>
+    <form id="document-search" class="tool-group" role="search" hidden>
+      <input id="search-query" type="search" placeholder="搜索文档" aria-label="搜索文档" autocomplete="off">
+      <button id="search-submit" type="submit">搜索</button>
+      <button id="search-previous" type="button" aria-label="上一个结果">‹</button>
+      <button id="search-next" type="button" aria-label="下一个结果">›</button>
+      <button id="search-clear" type="button" aria-label="清除搜索">×</button>
+      <output id="search-count" aria-live="polite">0/0</output>
+    </form>
+    <div id="document-zoom" class="tool-group" hidden>
+      <button id="zoom-out" type="button" aria-label="缩小">−</button>
+      <button id="zoom-level" type="button" aria-label="重置缩放">100%</button>
+      <button id="zoom-reset" type="button" aria-label="重置缩放">1:1</button>
+      <button id="zoom-in" type="button" aria-label="放大">+</button>
+    </div>
+    <div id="pdf-rotation" class="tool-group" hidden>
+      <button id="pdf-rotate-left" type="button" aria-label="向左旋转">↺</button>
+      <output id="pdf-angle">0°</output>
+      <button id="pdf-rotate-right" type="button" aria-label="向右旋转">↻</button>
+    </div>
+    <a id="download">下载</a>
+    <button id="document-print" type="button" hidden>打印</button>
+    <button id="document-export" type="button" hidden>HTML</button>
+    <button id="document-theme" type="button" aria-label="切换到深色模式" aria-pressed="false" disabled>
+      <svg id="theme-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 13a8.5 8.5 0 0 1-9.5-9.5A8.5 8.5 0 1 0 20.5 13Z"/></svg>
+      <svg id="theme-sun" viewBox="0 0 24 24" aria-hidden="true" hidden><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></svg>
+    </button>
+  </div>
+  <button id="close" type="button" aria-label="关闭">×</button>
+</header>
+<p id="message" role="status">正在加载预览…</p>
+<p id="action-message" role="status" hidden></p>
+<main id="viewer" aria-busy="true"></main>
+</body>
+</html>

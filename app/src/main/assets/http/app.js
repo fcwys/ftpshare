@@ -5,6 +5,7 @@ const $$ = (selector, root = document) => Array.from(root.querySelectorAll(selec
 let language = 'zh-CN';
 try { if (localStorage.getItem('ftpshare-language') === 'en') language = 'en'; } catch (_) {}
 const ENGLISH = {
+  "预览": "Preview",
   "文件共享 - FTP Share": "File Sharing - FTP Share",
   "文件共享": "File Sharing",
   "与手机的连接已断开，请检查文件共享是否已经启动": "Connection to the phone was lost. Check that file sharing is running.",
@@ -325,10 +326,89 @@ const fileApk = '<path d="M20 21.87C14.7612 21.87 10.4617 25.8817 10 31H30C29.53
 const fileOsWindows = '<rect x="11" y="22" width="18" height="12" rx="2" fill="#0878D1"/><path d="M13.5 24.3 19 23.5v4.1h-5.5v-3.3Zm7-1 6-.8v5.1h-6v-4.3Zm-7 5.5H19v4.2l-5.5-.8v-3.4Zm7 0h6v5.2l-6-.8v-4.4Z" fill="white"/>';
 const fileOsLinux = '<circle cx="20" cy="27.5" r="8.5" fill="#E95420"/><path d="M16.1 27.8c-.5-1.1-.5-3.1.4-4.1.7-.9 1.3-1 1.7-2.5.5-1.6 2.9-1.5 3.4 0 .4 1.5 1 1.6 1.7 2.5.9 1 .9 3 .4 4.1l1.4 2.4c.4.7-.2 1.5-.9 1.2l-2-1.1h-4.6l-2 1.1c-.7.3-1.3-.5-.9-1.2l1.4-2.4Z" fill="white"/><circle cx="18.2" cy="25.2" r=".7" fill="#E95420"/><circle cx="21.8" cy="25.2" r=".7" fill="#E95420"/><path d="m19 27.5 1 1 1-1" stroke="#E95420" stroke-width=".8" stroke-linecap="round" stroke-linejoin="round"/>';
 const fileOsMac = '<circle cx="20" cy="27.5" r="8.5" fill="#252A31"/><path d="M21.1 22.1c.4-.5 1.1-.9 1.8-.9 0 .7-.3 1.4-.8 1.9-.5.5-1.2.8-1.8.7 0-.6.3-1.2.8-1.7Zm3.5 7.7c-.4.9-.7 1.3-1.3 2.1-.8 1.1-1.9 1.1-2.4.3-.4-.6-.7-.8-1.2-.8s-.9.3-1.2.8c-.6.8-1.6.8-2.4-.3-1.7-2.2-2.5-5.2-1.3-6.6.8-1 2.2-1 3.3-.5.6.3 1 .4 1.6.1 1.7-.9 3.6-.1 4 1.4-1.8.7-1.9 2.8.9 3.5Z" fill="white"/>';
+// Small, self-contained SVG marks share the file page and scale in every view.
+// Labels are fixed artwork constants, never interpolated from a file name.
+function codeBadge(label, color, ink = '#fff') {
+  return '<rect x="9" y="18" width="22" height="17" rx="3" fill="' + color + '"/><text x="20" y="29.5" fill="' + ink + '" text-anchor="middle" font-family="Arial,sans-serif" font-size="' + (label.length > 3 ? 6 : label.length > 2 ? 7.5 : 10) + '" font-weight="700">' + label + '</text>';
+}
+function codeHex(label, color) {
+  return '<path d="m20 16 11 6v11l-11 6-11-6V22Z" fill="' + color + '"/><text x="20" y="31" fill="white" text-anchor="middle" font-family="Arial,sans-serif" font-size="' + (label.length > 1 ? 8 : 13) + '" font-weight="700">' + label + '</text>';
+}
+function codeAtom(color, label) {
+  return '<g fill="none" stroke="' + color + '" stroke-width="1.25"><ellipse cx="20" cy="25" rx="10" ry="3.8"/><ellipse cx="20" cy="25" rx="10" ry="3.8" transform="rotate(60 20 25)"/><ellipse cx="20" cy="25" rx="10" ry="3.8" transform="rotate(120 20 25)"/></g><circle cx="20" cy="25" r="1.8" fill="' + color + '"/><rect x="13" y="33" width="14" height="6" rx="1" fill="' + color + '"/><text x="20" y="37.8" text-anchor="middle" fill="white" font-family="Arial,sans-serif" font-size="5" font-weight="700">' + label + '</text>';
+}
+const codeFileTypes = [
+  ['codeJavascript', ['JS', 'MJS', 'CJS'], codeBadge('JS', '#F3D34A', '#292D34')],
+  ['codeTypescript', ['TS', 'MTS', 'CTS'], codeBadge('TS', '#3178C6')],
+  ['codeReact', ['JSX', 'REACT'], codeAtom('#1687A7', 'JSX')],
+  ['codeReactTs', ['TSX'], codeAtom('#3178C6', 'TSX')],
+  ['codeVue', ['VUE'], '<path d="m9 19 11 18 11-18h-6l-5 8-5-8Z" fill="#35A879"/><path d="m15 19 5 8 5-8h-4l-1 2-1-2Z" fill="#34556A"/>'],
+  ['codeHtml', ['HTML', 'HTM'], '<path d="m10 17 2 18 8 3 8-3 2-18Z" fill="#DD5A32"/><path d="M25 21H15l.5 6H24l-.5 5-3.5 1-3.5-1-.2-2" fill="none" stroke="white" stroke-width="2" stroke-linejoin="round"/>'],
+  ['codeCss', ['CSS'], '<path d="m10 17 2 18 8 3 8-3 2-18Z" fill="#5362BC"/><path d="M15 21h10l-.6 5H18m6.4 0-.8 6-3.6 1-3.5-1-.2-2" fill="none" stroke="white" stroke-width="2" stroke-linejoin="round"/>'],
+  ['codePython', ['PY'], '<path d="M20 17c-6 0-7 1-7 4v3h9v2H11c-4 0-4 9 0 9h3v-4c0-3 2-5 5-5h7v-5c0-3-1-4-6-4Z" fill="#397EB0"/><path d="M20 39c6 0 7-1 7-4v-3h-9v-2h11c4 0 4-9 0-9h-3v4c0 3-2 5-5 5h-7v5c0 3 1 4 6 4Z" fill="#F0C94E"/><circle cx="17" cy="20" r="1" fill="white"/><circle cx="23" cy="36" r="1" fill="#514625"/>'],
+  ['codeJava', ['JAVA', 'JSP'], '<path d="M13 25h12v5a5 5 0 0 1-5 5h-2a5 5 0 0 1-5-5Zm12 1h2a3 3 0 0 1 0 6h-3M11 37h17" fill="none" stroke="#377DB0" stroke-width="1.8" stroke-linejoin="round"/><path d="M18 22c-6-4 7-4 2-9m3 9c-4-3 5-4 3-7" fill="none" stroke="#D35D33" stroke-width="1.6" stroke-linecap="round"/>'],
+  ['codeKotlin', ['KT', 'KTS'], '<path d="M10 17h21L20 27l11 11H10Z" fill="#9764CB"/><path d="M10 17h21L10 38Z" fill="#5878D1"/><path d="M21 17h10L20 27l-5-5Z" fill="#E58C4C"/>'],
+  ['codeC', ['C'], codeHex('C', '#477BA8')],
+  ['codeCpp', ['CC', 'CPP', 'CXX', 'C++'], codeHex('C++', '#3067AF')],
+  ['codeHeader', ['H'], codeHex('H', '#6D8BA1')],
+  ['codeCppHeader', ['HPP', 'HH', 'HXX', 'H++'], codeHex('H++', '#526FA2')],
+  ['codeCsharp', ['CS'], codeHex('C#', '#8860B5')],
+  ['codeGo', ['GO'], codeBadge('GO', '#168FA9')],
+  ['codeRust', ['RS'], '<path d="m20 16 2 3 4-1 1 4 4 2-2 4 2 4-4 2-1 4-4-1-2 3-2-3-4 1-1-4-4-2 2-4-2-4 4-2 1-4 4 1Z" fill="#A4603C"/><circle cx="20" cy="28" r="7" fill="#F8EEE5"/><text x="20" y="32" text-anchor="middle" fill="#824728" font-family="Arial,sans-serif" font-size="11" font-weight="700">R</text>'],
+  ['codePhp', ['PHP'], '<ellipse cx="20" cy="27" rx="12" ry="8" fill="#777CB2"/><text x="20" y="30" text-anchor="middle" fill="white" font-family="Arial,sans-serif" font-style="italic" font-size="8" font-weight="700">php</text>'],
+  ['codeRuby', ['RB', 'GEMSPEC', 'PODSPEC', 'THOR', 'IRB'], '<path d="m14 18 13 1 5 9-12 10L8 28Z" fill="#C84651"/><path d="m14 18 2 10 4 10 6-10 1-9M8 28h24m-18-10 12 10" fill="none" stroke="#F7ADB0" stroke-width="1.1" stroke-linejoin="round"/>'],
+  ['codeSwift', ['SWIFT'], '<rect x="9" y="17" width="22" height="21" rx="5" fill="#E9753F"/><path d="M12 24c6 7 11 8 14 5-1-4-4-7-7-9 3 4 4 6 4 7l-8-6 6 7-9-4c2 6 8 10 13 7l3 2-1-5" fill="white"/>'],
+  ['codeShell', ['SH', 'BASH', 'ZSH'], '<rect x="9" y="18" width="22" height="18" rx="3" fill="#345C50"/><path d="m13 23 4 4-4 4m7 0h6" fill="none" stroke="#B5F1C4" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>'],
+  ['codeJson', ['JSON', 'JSON5', 'JSONC'], '<rect x="9" y="18" width="22" height="18" rx="3" fill="#B58A2E"/><path d="M17 22h-2v4l-2 1 2 1v4h2m6-10h2v4l2 1-2 1v4h-2" fill="none" stroke="white" stroke-width="1.5" stroke-linejoin="round"/><circle cx="20" cy="25" r=".8" fill="white"/><circle cx="20" cy="29" r=".8" fill="white"/>'],
+  ['codeXml', ['XML', 'XHTML', 'RSS', 'ATOM', 'XSD', 'XSL', 'PLIST', 'XJB', 'WSF'], codeBadge('XML', '#D17B35')],
+  ['codeYaml', ['YAML', 'YML'], codeBadge('YML', '#BF5269')],
+  ['codeToml', ['TOML'], codeBadge('TOML', '#98634C')],
+  ['codeIni', ['INI', 'CONF', 'CFG', 'PROPERTIES', 'ENV', 'EDITORCONFIG'], codeBadge('INI', '#667E91')],
+  ['codeSql', ['SQL'], '<path d="M9 21v12c0 5 22 5 22 0V21" fill="#367EAB"/><ellipse cx="20" cy="21" rx="11" ry="4" fill="#71AECE"/><text x="20" y="32" text-anchor="middle" fill="white" font-family="Arial,sans-serif" font-size="7.5" font-weight="700">SQL</text>'],
+  ['codeDiff', ['DIFF', 'PATCH'], '<rect x="9" y="18" width="22" height="18" rx="3" fill="#E8EEF1"/><path d="M12 24h7m-3.5-3.5v7" stroke="#24835C" stroke-width="2" stroke-linecap="round"/><path d="M22 30h6" stroke="#CF5359" stroke-width="2" stroke-linecap="round"/>'],
+  ['codeProto', ['PROTO'], codeBadge('PB', '#558B83')],
+  ['codeHcl', ['HCL'], codeBadge('HCL', '#7756B7')],
+  ['codeNotebook', ['IPYNB'], '<ellipse cx="20" cy="27" rx="10" ry="7" fill="none" stroke="#D98237" stroke-width="2.3"/><circle cx="12" cy="17" r="2" fill="#8796A8"/><circle cx="28" cy="37" r="1.5" fill="#8796A8"/><text x="20" y="29.5" text-anchor="middle" fill="#B36B26" font-family="Arial,sans-serif" font-size="7" font-weight="700">NB</text>'],
+  ['codeTex', ['TEX'], codeBadge('TeX', '#3C847B')],
+  ['codeHttp', ['HTTP'], '<rect x="9" y="18" width="22" height="18" rx="3" fill="#477EBB"/><path d="M12 24h15l-3-3m3 9H12l3 3" fill="none" stroke="white" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>'],
+  ['codeGraph', ['GV'], '<path d="M20 21v6m0 0H11v7m9-7h9v7" fill="none" stroke="#8A6BB5" stroke-width="1.6"/><rect x="16" y="16" width="8" height="6" rx="1.5" fill="#8A6BB5"/><rect x="7" y="32" width="8" height="6" rx="1.5" fill="#B69BD9"/><rect x="25" y="32" width="8" height="6" rx="1.5" fill="#B69BD9"/>'],
+  ['codeBdl', ['BDL'], codeBadge('BDL', '#647EB6')],
+  ['codeBundle', ['BUNDLE'], codeBadge('BNDL', '#65766A')],
+  ['codeScss', ['SCSS'], codeBadge('Sass', '#BF6290')],
+  ['codeLess', ['LESS'], codeBadge('Less', '#365B8B')],
+  ['codeLua', ['LUA'], codeBadge('Lua', '#343982')],
+  ['codeR', ['R'], codeBadge('R', '#3976B8')],
+  ['codePerl', ['PL', 'PM'], codeBadge('PL', '#47779A')],
+  ['codeObjectiveC', ['MM', 'OBJC'], codeHex('ObjC', '#568CAB')],
+  ['codeVisualBasic', ['VB'], codeBadge('VB', '#7250A1')],
+  ['codeGraphql', ['GRAPHQL', 'GQL'], codeHex('GQL', '#C64E9C')],
+  ['codeMake', ['MK', 'MAK'], codeBadge('MK', '#718A42')],
+  ['codeGit', ['GITIGNORE', 'GITATTRIBUTES'], codeBadge('Git', '#D26047')],
+  ['codeSubtitle', ['SRT', 'VTT', 'ASS', 'SSA'], codeBadge('SUB', '#58908A')],
+  ['codePowershell', ['PS1', 'PSM1'], codeBadge('PS', '#3778B6')],
+  ['codeBatch', ['BAT', 'CMD'], codeBadge('CMD', '#556878')],
+  ['codeDart', ['DART'], codeBadge('Dart', '#258CAD')],
+  ['codeSvelte', ['SVELTE'], codeBadge('S', '#DA633E')],
+  ['codeMarkupText', ['RST', 'ADOC'], codeBadge('TXT', '#718599')],
+  ['codeMermaid', ['MMD', 'MERMAID'], codeHex('MMD', '#A95C96')]
+];
+const codeFileKinds = new Map(codeFileTypes.flatMap(([kind, extensions]) => extensions.map(extension => [extension, kind])));
 const fileArtwork = {
+  cadDwg: '<path d="M11 19h18v16H11z" fill="#C94F58"/><path d="m14 30 5-8 6 8h-9m3-8v10m5-10 3 10" stroke="white" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/><text x="20" y="17" fill="#B43C47" text-anchor="middle" font-family="Arial,sans-serif" font-size="5.5" font-weight="700">DWG</text>',
+  cadDxf: '<path d="M11 19h18v16H11z" fill="#3C91AA"/><path d="m14 24 5 7m0-7-5 7m8-8v9m0-9h4m-4 4h3" stroke="white" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/><text x="20" y="17" fill="#327D93" text-anchor="middle" font-family="Arial,sans-serif" font-size="5.5" font-weight="700">DXF</text>',
+  drawio: '<path d="M20 22v5m-7 0h14m-14 0v3m14-3v3" stroke="#DC8134" stroke-width="1.5"/><rect x="16" y="18" width="8" height="6" rx="1.5" fill="#ED963E"/><rect x="9" y="29" width="8" height="6" rx="1.5" fill="#ED963E"/><rect x="23" y="29" width="8" height="6" rx="1.5" fill="#ED963E"/>',
+  excalidraw: '<path d="m12 20 12-1 5 11-15 4-2-14Z" stroke="#8B6AC4" stroke-width="1.7" stroke-linejoin="round"/><path d="m15 31 2-5 8-8 3 3-8 8-5 2Z" fill="#A78BD4" stroke="#7252AE" stroke-width="1.2" stroke-linejoin="round"/>',
+  xmind: '<path d="m18 26 7-6m-7 6 7 6" stroke="#D55A64" stroke-width="1.7"/><rect x="9" y="23" width="11" height="7" rx="2.5" fill="#E36B75"/><rect x="24" y="17" width="8" height="6" rx="2" fill="#EF9A81"/><rect x="24" y="29" width="8" height="6" rx="2" fill="#D981A9"/>',
+  ...Object.fromEntries(codeFileTypes.map(([kind, , artwork]) => [kind, artwork])),
   code: fileCode, zip: fileZip, apk: fileApk, windows: fileOsWindows, linux: fileOsLinux, mac: fileOsMac,
   disk: '<circle cx="20" cy="26" r="8.5" fill="#DCE5EF" stroke="#64748B" stroke-width="1.2"/><circle cx="20" cy="26" r="2.3" fill="#F2F4F7" stroke="#64748B" stroke-width="1.2"/><path d="m14.3 20.3 3 3m5.4 5.4 3 3M13 24a7.3 7.3 0 0 1 5-5" stroke="#94A3B8" stroke-width="1.4" stroke-linecap="round"/>',
   pdf: '<rect x="10" y="20" width="20" height="13" rx="2.5" fill="#DC3D43"/><text x="20" y="28.9" fill="white" text-anchor="middle" font-family="Arial,sans-serif" font-size="7" font-weight="700">PDF</text>',
+  ofd: '<rect x="10" y="20" width="20" height="13" rx="2.5" fill="#D76B35"/><text x="20" y="28.9" fill="white" text-anchor="middle" font-family="Arial,sans-serif" font-size="7" font-weight="700">OFD</text>',
+  wpsDocument: '<rect x="11" y="18" width="18" height="17" rx="2" fill="#E94C4C"/><path d="m14 23 1.8 7 4.2-5 4.2 5 1.8-7" stroke="white" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>',
+  wpsSpreadsheet: '<rect x="11" y="18" width="18" height="17" rx="2" fill="#269F72"/><path d="M24 22h-6a2.3 2.3 0 0 0 0 4.5h4a2.3 2.3 0 0 1 0 4.5h-6" stroke="white" stroke-width="1.8" stroke-linecap="round"/>',
+  wpsPresentation: '<rect x="11" y="18" width="18" height="17" rx="2" fill="#E98536"/><path d="M17 31v-9h4a3 3 0 0 1 0 6h-4" stroke="white" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>',
+  markdown: '<rect x="9.5" y="19.5" width="21" height="14" rx="2.5" fill="#526581"/><path d="M13 30v-7l3 3 3-3v7m4-7v7m-2.5-2.5L23 30l2.5-2.5" stroke="white" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>',
+  email: '<rect x="10" y="20" width="20" height="14" rx="2.5" fill="#4B91CF"/><path d="m11.5 22 8.5 6 8.5-6m-17 10 5.5-5m11.5 5-5.5-5" stroke="white" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>',
   document: '<rect x="11" y="18" width="18" height="17" rx="2" fill="#3976CF"/><path d="M15 22h10M15 26h10M15 30h6" stroke="white" stroke-width="1.6" stroke-linecap="round"/>',
   spreadsheet: '<rect x="11" y="18" width="18" height="17" rx="2" fill="#23966B"/><path d="M14.5 22h11v9h-11zM14.5 25h11m-11 3h11M19 22v9" stroke="white" stroke-width="1.1" stroke-linejoin="round"/>',
   presentation: '<rect x="10.5" y="18.5" width="19" height="13" rx="2" fill="#DF7838"/><path d="M20 31.5v3m-4 0h8" stroke="#DF7838" stroke-width="1.5" stroke-linecap="round"/><path d="M20 21.5v4h4a4 4 0 1 1-4-4Z" fill="white"/><path d="M21.5 21.5a3 3 0 0 1 3 3h-3Z" fill="#FFD5BB"/>',
@@ -344,6 +424,7 @@ const fileArtwork = {
 };
 function fileKind(ext) {
   const e = (ext || '').toUpperCase();
+  if (codeFileKinds.has(e)) return codeFileKinds.get(e);
   if (/^(APK|APKS|XAPK|AAB|APKM)$/.test(e)) return 'apk';
   if (/^(EXE|MSI|COM|DLL|SYS|BAT|CMD|PS1)$/.test(e)) return 'windows';
   if (/^(ELF|APPIMAGE|DEB|RPM|RUN|BIN|SO)$/.test(e)) return 'linux';
@@ -351,9 +432,20 @@ function fileKind(ext) {
   if (/^(ISO|IMG|NRG|MDF|MDS|CUE|UDF|VHD|VHDX|VMDK|VDI|QCOW|QCOW2|WIM|ESD)$/.test(e)) return 'disk';
   if (/^(ZIP|RAR|7Z|TAR|GZ|BZ|BZ2|XZ|TGZ|TBZ|TBZ2|TXZ|ZST|TZST|LZ|LZMA|LZ4|CAB)$/.test(e)) return 'zip';
   if (e === 'PDF') return 'pdf';
-  if (/^(DOC|DOCX|DOCM|DOT|DOTX|ODT|OTT|RTF|WPS|PAGES)$/.test(e)) return 'document';
-  if (/^(XLS|XLSX|XLSM|XLSB|XLT|XLTX|ODS|OTS|CSV|TSV|ET|NUMBERS)$/.test(e)) return 'spreadsheet';
-  if (/^(PPT|PPTX|PPTM|PPS|PPSX|POT|POTX|ODP|OTP|DPS|KEY)$/.test(e)) return 'presentation';
+  if (e === 'OFD') return 'ofd';
+  if (e === 'DWG') return 'cadDwg';
+  if (e === 'DXF') return 'cadDxf';
+  if (/^(DRAWIO|DIO)$/.test(e)) return 'drawio';
+  if (e === 'EXCALIDRAW') return 'excalidraw';
+  if (e === 'XMIND') return 'xmind';
+  if (/^(MD|MARKDOWN|MKD|MKDOWN|MDOWN)$/.test(e)) return 'markdown';
+  if (/^(EML|MSG|MBOX)$/.test(e)) return 'email';
+  if (/^(WPS|WPT)$/.test(e)) return 'wpsDocument';
+  if (/^(ET|ETT)$/.test(e)) return 'wpsSpreadsheet';
+  if (/^(DPS|DPT)$/.test(e)) return 'wpsPresentation';
+  if (/^(DOC|DOCX|DOCM|DOT|DOTM|DOTX|ODT|OTT|RTF|PAGES)$/.test(e)) return 'document';
+  if (/^(XLS|XLSX|XLSM|XLSB|XLA|XLAM|XLT|XLTM|XLTX|ODS|OTS|FODS|CSV|TSV|NUMBERS)$/.test(e)) return 'spreadsheet';
+  if (/^(PPT|PPTX|PPTM|PPS|PPSM|PPSX|POT|POTM|POTX|ODP|OTP|KEY)$/.test(e)) return 'presentation';
   if (/^(JPG|JPEG|JPE|PNG|GIF|WEBP|AVIF|BMP|ICO|HEIC|HEIF|TIF|TIFF|SVG|DNG|CR2|CR3|NEF|ARW|RAF|RW2)$/.test(e)) return 'image';
   if (/^(MP4|M4V|WEBM|OGV|MOV|MKV|AVI|3GP|3G2|MPEG|MPG|M2TS|MTS|FLV|WMV|VOB|RM|RMVB)$/.test(e)) return 'video';
   if (/^(MP3|FLAC|WAV|AAC|M4A|OGG|OGA|OPUS|WMA|AIFF|AIF|APE|ALAC|AMR|MID|MIDI)$/.test(e)) return 'audio';
@@ -362,8 +454,8 @@ function fileKind(ext) {
   if (/^(DB|DB3|SQLITE|SQLITE3|MDB|ACCDB|DBF)$/.test(e)) return 'database';
   if (/^(PSD|PSB|AI|EPS|SKETCH|FIG|XD|CDR|BLEND|OBJ|FBX|STL|DWG|DXF)$/.test(e)) return 'design';
   if (e === 'TORRENT') return 'torrent';
-  if (/^(TXT|LOG|MD|MARKDOWN|NFO|SRT|ASS|SSA|VTT|LRC|SUB)$/.test(e)) return 'text';
-  if (/^(JSON|JS|TS|JSX|TSX|HTML|HTM|CSS|SCSS|LESS|JAVA|KT|KTS|XML|PY|SH|BASH|YAML|YML|C|H|CPP|HPP|CS|GO|RS|PHP|RB|SWIFT|DART|VUE|SVELTE|LUA|R|SQL|INI|CFG|CONF|PROPERTIES|TOML)$/.test(e)) return 'code';
+  if (/^(TXT|LOG|NFO|SRT|ASS|SSA|VTT|LRC|SUB)$/.test(e)) return 'text';
+  if (/^(JSON|JSON5|JSONC|JS|MJS|CJS|TS|JSX|TSX|REACT|HTML|HTM|CSS|SCSS|LESS|JAVA|KT|KTS|XML|PY|SH|BASH|YAML|YML|C|CC|H|CPP|HPP|CS|GO|RS|PHP|RB|SWIFT|DART|VUE|SVELTE|LUA|R|SQL|INI|CFG|CONF|PROPERTIES|TOML|HCL|PROTO|TEX|IPYNB|HTTP|DIFF|PATCH|GV|BDL|BUNDLE)$/.test(e)) return 'code';
   return 'file';
 }
 const fileIconTemplates = new Map();
@@ -449,19 +541,24 @@ function fullPath(file) { return file && typeof file.path === 'string' ? file.pa
 function entryKey(file) { return file && typeof file.path === 'string' ? file.path : (file ? file.name : ''); }
 function parentPath(path) { const parts = String(path || '').split('/'); parts.pop(); return parts.join('/'); }
 function baseName(path) { const parts = String(path || '').split('/'); return parts[parts.length - 1] || ''; }
-function extensionOf(name) { const n = String(name || ''); return n.includes('.') ? n.split('.').pop().toUpperCase() : ''; }
+function extensionOf(name) { const n = String(name || ''); const names = window.FTPSharePreviewFilenames || {}; return Object.hasOwn(names, n.toLowerCase()) ? names[n.toLowerCase()].toUpperCase() : (n.includes('.') ? n.split('.').pop().toUpperCase() : ''); }
 function typeLabel(file) { return file.directory ? t('文件夹') : (extensionOf(file.name) || t('文件')); }
 function modifiedDate(value) { const d = new Date(value); if (isNaN(d.getTime())) return '—'; if (language === 'zh-CN') return d.getFullYear() + '年' + (d.getMonth()+1) + '月' + d.getDate() + '日 ' + String(d.getHours()).padStart(2,'0') + ':' + String(d.getMinutes()).padStart(2,'0'); return new Intl.DateTimeFormat(language, {year:'numeric',month:'short',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false}).format(d); }
 function bytes(value) { if (value < 1024) return value + ' B'; const units = ['KB', 'MB', 'GB', 'TB']; let i = -1; do { value /= 1024; i++; } while (value >= 1024 && i < units.length - 1); return value.toFixed(value < 10 ? 2 : 1) + ' ' + units[i]; }
 function mediaKind(file) {
   if (!file || file.directory) return null;
   const ext = extensionOf(file.name).toLowerCase();
-  if (/^(jpg|jpeg|jpe|png|gif|webp|avif|bmp|ico|heic|heif|tif|tiff)$/.test(ext)) return 'image';
+  if (/^(jpg|jpeg|jpe|png|gif|webp|avif|bmp|ico|heic|heif|tif|tiff|svg)$/.test(ext)) return 'image';
   if (/^(mp4|m4v|webm|ogv|ogg|mov|mkv|avi|3gp|ts)$/.test(ext)) return 'video';
   return null;
 }
 function mediaUrl(file) { return '/api/media?path=' + encodeURIComponent(fullPath(file)); }
-function thumbnailUrl(file, size = 160) { const version = file && (file.modified != null || file.size != null) ? '&v=' + encodeURIComponent(String(file.modified || 0) + '-' + String(file.size || 0)) : ''; return '/api/thumbnail?path=' + encodeURIComponent(fullPath(file)) + '&size=' + size + '&scope=' + encodeURIComponent(scope || '') + version; }
+function thumbnailUrl(file, size = 160) {
+  // Browsers render SVG directly; Android's bitmap decoder cannot rasterize it.
+  if (file && extensionOf(file.name) === 'SVG') return mediaUrl(file);
+  const version = file && (file.modified != null || file.size != null) ? '&v=' + encodeURIComponent(String(file.modified || 0) + '-' + String(file.size || 0)) : '';
+  return '/api/thumbnail?path=' + encodeURIComponent(fullPath(file)) + '&size=' + size + '&scope=' + encodeURIComponent(scope || '') + version;
+}
 const thumbnailQueue = [], observedThumbnails = new Set(); let thumbnailActive = 0;
 const thumbnailObserver = 'IntersectionObserver' in window ? new IntersectionObserver(items => {
   for (const item of items) {
@@ -498,9 +595,20 @@ function cleanThumbnailQueue() {
   for (let i=thumbnailQueue.length-1;i>=0;i--) if (!thumbnailQueue[i].isConnected) { thumbnailQueue[i]._queued = false; thumbnailQueue.splice(i,1); }
 }
 function entryDownloadUrl(file) { return '/api/download?path=' + encodeURIComponent(fullPath(file)); }
+const documentPreviewExtensions = new Set(window.FTPSharePreviewExtensions || []);
+function canPreviewDocument(file) {
+  return !!(file && !file.directory && user && user.documentPreview === true && documentPreviewExtensions.has(window.FTPSharePreviewType(file.name)));
+}
 function openFile(file) {
   if (!file) return;
   if (file.directory) { navigate(fullPath(file)); return; }
+  if (canPreviewDocument(file)) {
+    const target = '/preview.html?path=' + encodeURIComponent(fullPath(file)) + '&name=' + encodeURIComponent(file.name) + '&lang=' + encodeURIComponent(language);
+    const opened = window.open(target, '_blank');
+    if (opened) opened.opener = null;
+    else toast(t('浏览器拦截了新窗口，请允许弹出窗口后重试'));
+    return;
+  }
   if (mediaKind(file)) { openPreview(file); return; }
   const target = '/api/file?path=' + encodeURIComponent(fullPath(file));
   const opened = window.open(target, '_blank', 'noopener');
@@ -556,6 +664,12 @@ function applyColumnWidths() {
 function saveColumnWidths() { try { localStorage.setItem('ftpshare-columns', JSON.stringify(columnWidths)); } catch (_) {} }
 
 /* 路径、标题与面包屑 */
+function directoryFromUrl() { return new URL(location.href).searchParams.get('path') || ''; }
+function updateDirectoryUrl(path, action = 'replace') {
+  const url = new URL(location.href);
+  if (path) url.searchParams.set('path', path); else url.searchParams.delete('path');
+  if (url.href !== location.href) history[action === 'push' ? 'pushState' : 'replaceState'](null, '', url);
+}
 function renderPathHeader() {
   const nav = $('breadcrumbs'); nav.replaceChildren();
   const parts = current ? current.split('/') : [];
@@ -598,18 +712,19 @@ function cacheListData(path, data, json) {
 }
 async function load(path = current, options = {}) {
   const id = ++loadId;
+  const apply = data => { applyListData(path, data); updateDirectoryUrl(path, options.history); };
   const cached = listCache.get(path);
   if (cached) {
-    if (!options.force || path !== current) applyListData(path, cached.data);
+    if (!options.force || path !== current) apply(cached.data);
     if (!options.force && Date.now() - cached.time < LIST_CACHE_TTL) return;
   }
   try {
     const data = await api('/api/list?path=' + encodeURIComponent(path) + (options.force ? '&refresh=1' : ''));
     if (id !== loadId) return;
     const json = JSON.stringify(data);
-    if (cached && cached.json === json) { cached.time = Date.now(); listCache.delete(path); listCache.set(path, cached); return; }
+    if (cached && cached.json === json) { cached.time = Date.now(); listCache.delete(path); listCache.set(path, cached); updateDirectoryUrl(path, options.history); return; }
     cacheListData(path, data, json);
-    applyListData(path, data);
+    apply(data);
   } catch (error) {
     if (id !== loadId) return;
     if (error.status === 401) {
@@ -618,6 +733,9 @@ async function load(path = current, options = {}) {
       clearFileRows(); renderFavorites(); updateSelection(); $('title').textContent = t('登录'); $('breadcrumbs').replaceChildren();
       $('upload-button').hidden = true; $('create-button').disabled = true;
       showLogin(true);
+    } else if (path && (error.status === 404 || error.status === 400)) {
+      listCache.delete(path);
+      return load('', { force: true, history: 'replace' });
     } else toast(error.message);
   }
 }
@@ -807,11 +925,12 @@ function setHiddenFiles(show) {
 }
 
 /* 导航与搜索 */
-function navigate(path) {
+function navigate(path, options = {}) {
   if (!$('media-preview').hidden) closePreview();
   closeMenus(); searchMode = false; searchResults = []; searchTerm = ''; $('search').value = ''; updateSearchClear();
-  load(path || '');
+  return load(path || '', { history: 'push', ...options });
 }
+window.addEventListener('popstate', () => navigate(directoryFromUrl(), { force: true, history: 'replace' }));
 async function runSearch(term) {
   const query = String(term || '').trim(); if (!query) { searchMode = false; searchResults = []; searchTerm = ''; renderPathHeader(); render(); return; }
   try {
@@ -841,14 +960,15 @@ function showContext(event, file) {
   const canFavorite = file.directory && one; $('context-favorite').hidden = !canFavorite;
   const inFavorites = canFavorite && favorites.some(item => item.path === fullPath(file));
   setMenuLabel('context-favorite', inFavorites ? t('从侧栏中移除') : t('添加到侧栏'));
-  setMenuLabel('context-download', t('下载')); $('context-open').hidden = false;
+  setMenuLabel('context-download', t('下载')); $('context-open').hidden = !one;
+  setMenuLabel('context-open', t(canPreviewDocument(file) || mediaKind(file) ? '预览' : '打开'));
   const menu = $('context-menu'); openMenu(menu, event.clientX, event.clientY, null);
 }
 function showBlankMenu(x, y) {
   closeMenus(); if (selected.size || selectMode) cancelSelection();
   updateMenuStates(); const menu = $('blank-menu'); menu.hidden = false; $('blank-view-menu').hidden = true; $('blank-view').setAttribute('aria-expanded', 'false'); positionMenu(menu, x, y, null);
 }
-$('context-open').onclick = () => { if (contextFile) openFile(contextFile); };
+$('context-open').onclick = () => { if (contextFile && selected.size === 1) openFile(contextFile); };
 $('context-download').onclick = () => { const files = selectedFiles(); downloadItems(files.length ? files : (contextFile ? [contextFile] : [])); };
 $('context-rename').onclick = () => { if (contextFile) startRename(contextFile); };
 $('context-copy').onclick = () => { const files = selectedFiles(); if (files.length) setClipboard('copy', files); };
@@ -946,7 +1066,7 @@ $('blank-upload-files').onclick = () => $('file-input').click(); $('blank-upload
 $('collapse-sidebar').onclick = event => { event.stopPropagation(); collapseSidebar(true); }; $('expand-sidebar').onclick = event => { event.stopPropagation(); collapseSidebar(false); }; $('sidebar-collapse').onclick = () => collapseSidebar(true);
 $('sidebar-settings').onclick = () => showSettings();
 $('sidebar-login').onclick = () => showLogin(!user);
-$('logout-button').onclick = async () => { try { await api('/api/logout', { method: 'POST', body: '' }); invalidateListCache(); clipboard = null; toast(t('已退出登录')); await load('', { force: true }); } catch (error) { toast(error.message); } };
+$('logout-button').onclick = async () => { try { await api('/api/logout', { method: 'POST', body: '' }); invalidateListCache(); clipboard = null; toast(t('已退出登录')); updateDirectoryUrl(''); await navigate('', { force: true, history: 'replace' }); } catch (error) { toast(error.message); } };
 function collapseSidebar(collapsed, persist = true) {
   document.body.classList.toggle('sidebar-collapsed', collapsed); $('expand-sidebar').hidden = !collapsed;
   if (persist) { try { localStorage.setItem('ftpshare-sidebar-collapsed', String(collapsed)); } catch (_) {} } closeMenus();
@@ -1246,15 +1366,6 @@ window.addEventListener('beforeunload', event => { if (uploading) { event.preven
 /* 外部拖拽上传与内部拖拽移动 */
 let dragDepth = 0; let movePaths = []; let moveDropElement = null; let moveRow = null;
 document.addEventListener('dragenter', event => { if (Array.from(event.dataTransfer ? event.dataTransfer.types : []).includes('Files')) { event.preventDefault(); dragDepth++; if (user && user.upload && !uploading) $('drop-overlay').hidden = false; } });
-function showMoveOverlay(show) {
-  const overlay = $('move-overlay');
-  if (!show) { overlay.hidden = true; return; }
-  const mainRect = document.querySelector('main').getBoundingClientRect();
-  const head = $('table-head');
-  const top = head && head.getClientRects().length ? head.getBoundingClientRect().top : $('files').getBoundingClientRect().top;
-  Object.assign(overlay.style, { left: mainRect.left + 'px', top: top + 'px', width: mainRect.width + 'px', height: Math.max(0, window.innerHeight - top) + 'px' });
-  overlay.hidden = false;
-}
 function buildDragGhost(files) {
   const ghost = $('drag-ghost'); ghost.replaceChildren();
   if (files.length > 1) { const badge = document.createElement('span'); badge.className = 'drag-ghost-count'; badge.textContent = String(files.length); ghost.append(badge); }
@@ -1295,23 +1406,19 @@ document.addEventListener('dragover', event => {
   const types = Array.from(event.dataTransfer ? event.dataTransfer.types : []);
   if (movePaths.length) {
     const info = dropDestination(event.target);
-    if (info) {
-      if (movePaths.some(path => destInvalid(path, info.dest))) { clearDropTarget(); showMoveOverlay(false); return; }
-      event.preventDefault(); event.dataTransfer.dropEffect = 'move';
-      if (info.element.classList.contains('file-row')) { clearDropTarget(); showMoveOverlay(true); }
-      else { showMoveOverlay(false); if (moveDropElement !== info.element) { clearDropTarget(); moveDropElement = info.element; moveDropElement.classList.add('drop-target'); } }
-      return;
-    }
-    const target = event.target instanceof Element ? event.target : null;
-    if (target && (target.closest('#files') || target.closest('#empty'))) { event.preventDefault(); event.dataTransfer.dropEffect = 'move'; clearDropTarget(); showMoveOverlay(true); }
-    else { clearDropTarget(); showMoveOverlay(false); }
+    event.preventDefault();
+    event.dataTransfer.dropEffect = 'none';
+    if (info && !movePaths.some(path => destInvalid(path, info.dest))) {
+      event.dataTransfer.dropEffect = 'move';
+      if (moveDropElement !== info.element) { clearDropTarget(); moveDropElement = info.element; moveDropElement.classList.add('drop-target'); }
+    } else clearDropTarget();
     return;
   }
   if (types.includes('Files')) { event.preventDefault(); event.dataTransfer.dropEffect = user && user.upload && !uploading ? 'copy' : 'none'; }
 });
 function destInvalid(sourcePath, dest) { return dest === sourcePath || dest.startsWith(sourcePath + '/') || parentPath(sourcePath) === dest; }
 document.addEventListener('dragleave', event => {
-  if (movePaths.length) { if (!event.relatedTarget) { clearDropTarget(); showMoveOverlay(false); } return; }
+  if (movePaths.length) { if (moveDropElement && (!event.relatedTarget || !moveDropElement.contains(event.relatedTarget))) clearDropTarget(); return; }
   if (--dragDepth <= 0) { dragDepth = 0; $('drop-overlay').hidden = true; }
 });
 let moveResolve = null;
@@ -1328,8 +1435,8 @@ $('move-cancel').onclick = () => finishMove(false);
 $('move-dialog').addEventListener('cancel', event => { event.preventDefault(); finishMove(false); });
 document.addEventListener('drop', async event => {
   if (movePaths.length) {
-    event.preventDefault(); const info = dropDestination(event.target); const paths = movePaths.slice(); const dest = info ? info.dest : ''; clearDropTarget(); showMoveOverlay(false); resetMoveDrag();
-    if (!info) return; const valid = paths.filter(path => !destInvalid(path, dest)); if (!valid.length) { toast(t('目标位置无效')); return; } if (!await askMove(dest)) return; await copyOrMove('cut', dest, valid); return;
+    event.preventDefault(); const info = dropDestination(event.target); const paths = movePaths.slice(); const dest = info ? info.dest : ''; resetMoveDrag();
+    if (!info) return; if (paths.some(path => destInvalid(path, dest))) { toast(t('目标位置无效')); return; } if (!await askMove(dest)) return; await copyOrMove('cut', dest, paths); return;
   }
   event.preventDefault(); dragDepth = 0; $('drop-overlay').hidden = true;
   if (!user || !user.upload) { toast(t('当前用户无上传权限')); return; } if (uploading) { toast(t('请等待当前上传完成')); return; }
@@ -1342,15 +1449,18 @@ function startMoveDrag(event, row, file, key) {
   if (!selected.has(key)) { selected = new Set([key]); selectionAnchor = key; updateSelection(); }
   const files = selectedFiles(); movePaths = files.map(fullPath); if (!movePaths.length) return;
   event.stopPropagation(); const payload = files.map(item => ({ name: item.name, absoultePath: fullPath(item) }));
-  event.dataTransfer.effectAllowed = 'move'; event.dataTransfer.setData('text/x-move-files', JSON.stringify(payload));
+  // Only expose our private move payload. Plain text/URLs can trigger a
+  // browser's drag-to-search or navigation gesture when a move is cancelled.
+  event.dataTransfer.clearData();
+  event.dataTransfer.effectAllowed = 'move'; event.dataTransfer.setData('application/x-ftpshare-move', JSON.stringify(payload));
   if (files.every(item => item.directory)) event.dataTransfer.setData('text/x-insert-folder', JSON.stringify(payload));
-  event.dataTransfer.setData('text/plain', movePaths.join('\n')); moveRow = row;
+  moveRow = row;
   buildDragGhost(files);
   try { event.dataTransfer.setDragImage($('drag-ghost'), 20, 20); } catch (_) {}
   setTimeout(() => { const ghost = $('drag-ghost'); if (ghost) ghost.style.display = 'none'; }, 0);
 }
 function resetMoveDrag() {
-  movePaths = []; clearDropTarget(); showMoveOverlay(false);
+  movePaths = []; clearDropTarget();
   const ghost = $('drag-ghost'); if (ghost) { ghost.style.display = 'none'; ghost.replaceChildren(); }
   if (moveRow) moveRow.classList.remove('dragging'); moveRow = null;
 }
@@ -1362,7 +1472,7 @@ function clearFileRows() {
 }
 let rubberBand = null;
 document.querySelector('main').addEventListener('pointerdown', event => {
-  if (event.button !== 0 || event.pointerType !== 'mouse' || !user || event.target.closest('header,nav,footer,.popover,input,a,#table-head,.col-resize')) return;
+  if (event.button !== 0 || event.pointerType !== 'mouse' || !user || event.target.closest('header,nav,footer,.popover,input,a,#table-head,.col-resize,.file-row')) return;
   if (event.target.closest('button') && !event.target.closest('.file-name')) return;
   closeMenus();
   rubberBand = { x: event.clientX, y: event.clientY, initial: new Set(event.ctrlKey || event.metaKey || event.shiftKey ? selected : []), pointer: event.pointerId, active: false, target: event.target };
@@ -1442,7 +1552,7 @@ $('login-form').onsubmit = async event => {
   try {
     const encoded = value => btoa(Array.from(new TextEncoder().encode(value), byte => String.fromCharCode(byte)).join(''));
     const body = new URLSearchParams({ name: encoded($('login-user').value), password: encoded($('login-pass').value) });
-    await api('/api/login', { method: 'POST', body }); loginRequired = false; $('login-dialog').close(); event.target.reset(); invalidateListCache(); toast(t('登录成功')); await load('', { force: true }); }
+    await api('/api/login', { method: 'POST', body }); loginRequired = false; $('login-dialog').close(); event.target.reset(); invalidateListCache(); toast(t('登录成功')); await navigate(directoryFromUrl(), { force: true, history: 'replace' }); }
   catch (error) { $('login-error').textContent = error.message; } finally { $('login-submit').disabled = false; }
 };
 
@@ -1758,7 +1868,7 @@ document.addEventListener('keydown', event => {
 initIcons(); applyLanguage(); applyTheme(); applyColumnWidths(); applySize(); updateViewButton(); document.body.classList.remove('select-mode');
 $('preview-strip').hidden = false; $('preview-help').hidden = true;
 renderPathHeader(); updateSearchClear(); setHiddenFiles(false); renderFavorites(); updateMenuStates();
-load('');
+load(directoryFromUrl(), { history: 'replace' });
 
 window.addEventListener('offline', () => setDisconnected(true));
 window.addEventListener('online', () => setDisconnected(false));

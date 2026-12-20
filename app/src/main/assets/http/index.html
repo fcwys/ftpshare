@@ -6,7 +6,9 @@
 <meta name="color-scheme" content="light dark">
  <title data-i18n="文件共享 - FTP Share">文件共享 - FTP Share</title>
 <link rel="icon" href="/favicon.ico" type="image/x-icon">
+<link rel="stylesheet" href="/scrollbars.css">
 <link rel="stylesheet" href="/style.css">
+<script src="/preview-formats.js" defer></script>
 <script src="/app.js" defer></script>
 </head>
 <body>
@@ -314,7 +316,6 @@
 <input id="file-input" type="file" multiple hidden>
 <input id="folder-input" type="file" webkitdirectory multiple hidden>
 <div id="drop-overlay" hidden></div>
-<div id="move-overlay" hidden></div>
 <div id="drag-ghost" class="drag-ghost" aria-hidden="true"></div>
 <div id="transfers" hidden>
   <div class="transfer-head"><p class="transfer-title" id="transfer-title"><span data-i18n="正在上传">正在上传</span> <strong id="transfer-name"></strong></p><button id="cancel-upload" type="button" title="取消" aria-label="取消" data-i18n-title="取消" data-i18n-aria-label="取消"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="m4 4 8 8M12 4l-8 8"/></svg></button></div>
