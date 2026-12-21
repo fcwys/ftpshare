@@ -27,12 +27,14 @@ public class AccountPermissions implements Serializable {
         switch (command.toUpperCase(Locale.ROOT)) {
             case "RETR": required = DOWNLOAD; break;
             case "STOR": case "STOU": case "APPE": required = UPLOAD; break;
+            // Preserving the uploaded file's timestamp is part of an upload.
+            case "MFMT": required = UPLOAD; break;
             case "DELE": case "RMD": case "XRMD": required = DELETE; break;
             case "RNFR": case "RNTO": required = RENAME; break;
             case "MKD": case "XMKD": required = CREATE_DIRECTORY; break;
             // No separate metadata permission is exposed; do not allow these mutations
             // to inherit a broad WritePermission granted for an unrelated operation.
-            case "MFMT": case "MFF": case "SITE": return !advancedPermissions && writable;
+            case "MFF": case "SITE": return !advancedPermissions && writable;
             default: return true;
         }
         return (effectiveMask() & required) != 0;
