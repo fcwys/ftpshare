@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const vm = require('node:vm');
 const fs = require('node:fs');
 const path = require('node:path');
-const source = fs.readFileSync(path.join(__dirname, '../app/src/main/assets/http/app.js'), 'utf8');
+const source = fs.readFileSync(path.join(__dirname, '../app/src/main/assets/http/app.js'), 'utf8').replace(/\r\n/g, '\n');
 
 test('access errors use the selected language', () => {
   const context = vm.createContext({ language: 'zh-CN' });
@@ -16,6 +16,62 @@ test('access errors use the selected language', () => {
     assert.equal(vm.runInContext("t('Authentication failed')", context), authentication);
     assert.equal(vm.runInContext("t('Access denied')", context), denied);
   }
+});
+
+test('each permission controls its own menus for every permission combination', () => {
+  const nodes = new Map();
+  const node = () => ({ classList: { add() {}, toggle() {} } });
+  const context = vm.createContext({
+    user: {}, selected: new Set(['file']), selectedFiles: () => [{ directory: false }],
+    clipboard: { kind: 'cut', items: [{ directory: false }] },
+    favorites: [], current: '', mode: 'list', sort: 'name', direction: 'asc', showHidden: false,
+    themePreference: 'auto', language: 'zh-CN', t: value => value, setChecked() {}, setMenuLabel() {},
+    $$: () => [], $: id => { if (!nodes.has(id)) nodes.set(id, node()); return nodes.get(id); }
+  });
+  vm.runInContext(source.slice(source.indexOf('function can(permission)'), source.indexOf('/* 排序渲染 */')), context);
+  for (let mask = 0; mask < 32; mask++) {
+    const user = context.user = { download: !!(mask & 1), upload: !!(mask & 2), delete: !!(mask & 4), rename: !!(mask & 8), createDirectory: !!(mask & 16) };
+    vm.runInContext('updateMenuStates()', context);
+    for (const prefix of ['context', 'toolbar']) {
+      assert.equal(nodes.get(prefix + '-rename').disabled, !user.rename);
+      assert.equal(nodes.get(prefix + '-cut').disabled, !user.rename);
+      assert.equal(nodes.get(prefix + '-copy').disabled, !(user.download && user.upload));
+    }
+    assert.equal(nodes.get('context-delete').disabled, !user.delete);
+    assert.equal(nodes.get('create-button').disabled, !user.createDirectory);
+    assert.equal(nodes.get('choose-files').disabled, !user.upload);
+    assert.equal(nodes.get('choose-folder').disabled, !(user.upload && user.createDirectory));
+    assert.equal(nodes.get('toolbar-paste').disabled, !user.rename);
+    assert.equal(vm.runInContext("canTransfer('copy', [{ directory: true }])", context), user.download && user.upload && user.createDirectory);
+  }
+  context.user = { upload: true };
+  assert.equal(vm.runInContext("can('download')", context), false);
+  assert.equal(vm.runInContext("can('delete')", context), false);
+});
+
+test('opening a folder remains allowed without download permission', () => {
+  const opened = [], messages = [];
+  const context = vm.createContext({
+    can: () => false, fullPath: file => file.name, navigate: path => opened.push(path),
+    toast: message => messages.push(message), t: message => message
+  });
+  vm.runInContext(source.slice(source.indexOf('function openFile('), source.indexOf('function selectedFiles(')), context);
+  vm.runInContext("openFile({ name: 'folder', directory: true }); openFile({ name: 'file' })", context);
+  assert.deepEqual(opened, ['folder']);
+  assert.deepEqual(messages, ['拒绝访问']);
+});
+
+test('folder uploads require create-directory permission before any transfer', async () => {
+  const messages = [];
+  const context = vm.createContext({
+    user: { upload: true, createDirectory: false }, uploading: false, current: '',
+    t: message => message, toast: message => messages.push(message)
+  });
+  vm.runInContext(source.slice(source.indexOf('async function upload('), source.indexOf("$('cancel-upload').onclick")), context);
+  await vm.runInContext("upload([{ path: 'folder', directory: true }])", context);
+  await vm.runInContext("upload([{ path: 'folder/file', file: { size: 1 } }])", context);
+  assert.deepEqual(messages, ['拒绝访问', '拒绝访问']);
+  assert.equal(context.uploading, false);
 });
 
 test('menus hide trailing separators when the last action is hidden', () => {
@@ -88,6 +144,7 @@ test('external drops highlight folders, default to current directory and capture
     window: { innerWidth: 1024, innerHeight: 768 },
     $: id => { if (!nodes.has(id)) nodes.set(id, node()); return nodes.get(id); },
     user: { upload: true }, uploading: false, current: 'current',
+    can: permission => permission === 'upload' && context.user.upload,
     visibleByKey: new Map([['folder', { name: 'chosen', directory: true }], ['file', { name: 'file', directory: false }]]),
     fullPath: entry => 'current/' + entry.name,
     baseName: value => value.split('/').pop(),

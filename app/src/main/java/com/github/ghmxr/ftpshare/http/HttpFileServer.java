@@ -3,6 +3,7 @@ package com.github.ghmxr.ftpshare.http;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.media.MediaMetadataRetriever;
+import com.github.ghmxr.ftpshare.data.AccountPermissions;
 
 import java.io.*;
 import java.net.*;
@@ -21,7 +22,18 @@ public final class HttpFileServer implements Closeable {
         public final String name;
         public final File root;
         public final boolean upload;
-        public User(String name, File root, boolean upload) { this.name = name; this.root = root; this.upload = upload; }
+        private final int permissions;
+        public User(String name, File root, boolean upload) {
+            this(name, root, upload ? AccountPermissions.ALL : AccountPermissions.DOWNLOAD);
+        }
+        public User(String name, File root, int permissions) {
+            this.name = name; this.root = root; this.permissions = permissions & AccountPermissions.ALL;
+            this.upload = allows(AccountPermissions.UPLOAD);
+        }
+        public boolean allows(int required) { return (permissions & required) == required; }
+        private void require(int required) throws Failure {
+            if (!allows(required)) throw new Failure(403, "Access denied");
+        }
     }
     public interface Config {
         String networks();
@@ -360,6 +372,17 @@ public final class HttpFileServer implements Closeable {
                     Session session = sessions.get(token);
                     User user = session == null ? config.anonymous() : session.user;
                     if (user == null) throw new Failure(401, "请登录后访问");
+                    switch (path) {
+                        case "/api/download": case "/api/media": case "/api/document":
+                        case "/api/file": case "/api/thumbnail": case "/api/bundle":
+                            user.require(AccountPermissions.DOWNLOAD); break;
+                        case "/api/upload": case "/api/upload-check":
+                            user.require(AccountPermissions.UPLOAD); break;
+                        case "/api/mkdir": user.require(AccountPermissions.CREATE_DIRECTORY); break;
+                        case "/api/rename": case "/api/move": user.require(AccountPermissions.RENAME); break;
+                        case "/api/delete": user.require(AccountPermissions.DELETE); break;
+                        case "/api/copy": user.require(AccountPermissions.DOWNLOAD | AccountPermissions.UPLOAD); break;
+                    }
                     if (((path.equals("/api/download") || path.equals("/api/media") || path.equals("/api/document") || path.equals("/api/file")) && !post && !method.equals("HEAD")) || (path.equals("/api/bundle") && !post) || uploadRequest) {
                         if (!transferSlots.tryAcquire()) throw new Failure(503, "传输繁忙，请稍后重试");
                         transferring = true; transferIdle.begin();
@@ -368,7 +391,6 @@ public final class HttpFileServer implements Closeable {
                     if (!root.isDirectory()) throw new Failure(404, "共享目录不存在");
                     File file = resolve(root, query.getOrDefault("path", ""));
                     if (path.equals("/api/upload-check") && !post) {
-                        if (!user.upload) throw new Failure(403, "当前用户无上传权限");
                         if (file.equals(root)) throw new Failure(400, "上传路径无效");
                         if (file.exists()) throw new Failure(409, "目标位置存在同名项目", ",\"code\":\"conflict\",\"name\":" + quote(file.getName()));
                         respond(out, started, 200, "{}", "");
@@ -378,7 +400,11 @@ public final class HttpFileServer implements Closeable {
                         String json = "{\"user\":" + quote(user.name)
                                 + ",\"scope\":" + quote(user.name + ":" + Integer.toHexString(root.getPath().hashCode()))
                                 + ",\"upload\":" + user.upload + ",\"zip\":" + config.zipEnabled()
-                                + ",\"defaultView\":" + quote(config.defaultView()) + ",\"thumbnails\":" + config.thumbnailsEnabled() + ",\"documentPreview\":" + config.documentPreviewEnabled() + ",\"files\":" + filesJson + "}";
+                                + ",\"download\":" + user.allows(AccountPermissions.DOWNLOAD)
+                                + ",\"delete\":" + user.allows(AccountPermissions.DELETE)
+                                + ",\"rename\":" + user.allows(AccountPermissions.RENAME)
+                                + ",\"createDirectory\":" + user.allows(AccountPermissions.CREATE_DIRECTORY)
+                                + ",\"defaultView\":" + quote(config.defaultView()) + ",\"thumbnails\":" + (config.thumbnailsEnabled() && user.allows(AccountPermissions.DOWNLOAD)) + ",\"documentPreview\":" + (config.documentPreviewEnabled() && user.allows(AccountPermissions.DOWNLOAD)) + ",\"files\":" + filesJson + "}";
                         respond(out, started, 200, json, "");
                     } else if (path.equals("/api/bundle") && post) {
                         if (!config.zipEnabled()) throw new Failure(403, "ZIP 打包下载未开启");
@@ -494,12 +520,12 @@ public final class HttpFileServer implements Closeable {
                             if (!method.equals("HEAD")) copy(data, out, count);
                         }
                     } else if (uploadRequest) {
-                        if (!user.upload) throw new Failure(403, "当前用户无上传权限");
                         long size = length(headers);
                         long limit = config.maxUploadBytes();
                         if (limit > 0 && size > limit) throw new Failure(413, "超过单文件上传限制");
                         File parent = file.getParentFile();
                         if (file.equals(root)) throw new Failure(400, "上传路径无效");
+                        if (!parent.isDirectory()) user.require(AccountPermissions.CREATE_DIRECTORY);
                         if (!parent.isDirectory() && !parent.mkdirs()) throw new Failure(403, "无法创建目录");
                         reserveUpload(parent, size);
                         File temp = null;
@@ -564,7 +590,6 @@ public final class HttpFileServer implements Closeable {
                         invalidateListCache();
                         respond(out, started, 200, "{}", "");
                     } else if (path.equals("/api/mkdir") && post) {
-                        if (!user.upload) throw new Failure(403, "当前用户无上传权限");
                         if (file.exists() && "1".equals(query.get("exclusive"))) throw new Failure(409, "同名文件或文件夹已存在");
                         if (!file.mkdirs() && !file.isDirectory()) throw new Failure(403, "无法创建文件夹");
                         invalidateListCache();
@@ -602,7 +627,7 @@ public final class HttpFileServer implements Closeable {
                             respond(out, started, 200, "{\"locations\":" + locationsJson(parseLocations(config.locations(scope))) + "}", "");
                         }
                     } else if (path.equals("/api/locations") && post) {
-                        if (!user.upload) throw new Failure(403, "当前用户无上传权限");
+                        user.require(AccountPermissions.UPLOAD);
                         Map<String, String> form = form(in, headers, 64 * 1024);
                         String action = form.getOrDefault("action", "");
                         String locationPath = form.get("path");
@@ -637,7 +662,6 @@ public final class HttpFileServer implements Closeable {
                             respond(out, started, 200, "{\"locations\":" + locationsJson(locations) + "}", "");
                         }
                     } else if (path.equals("/api/rename") && post) {
-                        if (!user.upload) throw new Failure(403, "当前用户无上传权限");
                         Map<String, String> form = form(in, headers, 64 * 1024);
                         String name = form.get("name");
                         validateName(name);
@@ -664,7 +688,6 @@ public final class HttpFileServer implements Closeable {
                             respond(out, started, 200, "{\"name\":" + quote(name) + "}", "");
                         }
                     } else if (path.equals("/api/delete") && post) {
-                        if (!user.upload) throw new Failure(403, "当前用户无上传权限");
                         Map<String, String> form = form(in, headers, 256 * 1024);
                         int count;
                         try { count = Integer.parseInt(form.getOrDefault("count", "0")); }
@@ -685,7 +708,6 @@ public final class HttpFileServer implements Closeable {
                         }
                         respond(out, started, 200, "{\"deleted\":" + deleted + "}", "");
                     } else if ((path.equals("/api/copy") || path.equals("/api/move")) && post) {
-                        if (!user.upload) throw new Failure(403, "当前用户无上传权限");
                         boolean move = path.equals("/api/move");
                         Map<String, String> form = form(in, headers, 64 * 1024);
                         String relativePath = form.get("path");
@@ -699,6 +721,7 @@ public final class HttpFileServer implements Closeable {
                         String result;
                         synchronized (fsLock) {
                             if (!source.exists()) throw new Failure(404, "源文件不存在");
+                            if (!move && source.isDirectory()) user.require(AccountPermissions.CREATE_DIRECTORY);
                             if (!destination.isDirectory()) throw new Failure(400, "目标文件夹不存在");
                             if (source.isDirectory() && inside(source, destination))
                                 throw new Failure(400, move ? "不能移动到自身或其子目录" : "不能复制到自身或其子目录");
@@ -715,7 +738,10 @@ public final class HttpFileServer implements Closeable {
                                     if (strategy.equals("skip")) skipped = true;
                                     else if (strategy.equals("keep")) target = uniqueTarget(source, destination);
                                     else if (!move && target.getCanonicalFile().equals(source.getCanonicalFile())) unchanged = true;
-                                    else if (!deleteRecursive(target)) throw new Failure(500, "无法替换目标项目");
+                                    else {
+                                        user.require(AccountPermissions.DELETE);
+                                        if (!deleteRecursive(target)) throw new Failure(500, "无法替换目标项目");
+                                    }
                                 }
                                 if (skipped) {
                                     result = "{\"skipped\":true}";

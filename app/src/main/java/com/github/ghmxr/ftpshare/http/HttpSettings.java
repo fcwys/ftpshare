@@ -4,6 +4,7 @@ import android.content.Context;
 import android.content.SharedPreferences;
 import android.os.Environment;
 import android.util.Base64;
+import com.github.ghmxr.ftpshare.data.AccountPermissions;
 import org.json.*;
 import java.io.*;
 import java.security.*;
@@ -66,6 +67,26 @@ public final class HttpSettings implements HttpFileServer.Config {
     // Keep the existing preference as the mode; login-mode anonymous users live in users.
     public boolean isAnonymousMode() { return prefs.getBoolean("anonymous", true); }
     public static boolean isAnonymousUser(JSONObject user) { return user != null && user.optBoolean("anonymous", false); }
+    public static AccountPermissions permissions(JSONObject user) {
+        AccountPermissions permissions = new AccountPermissions();
+        if (user != null) {
+            permissions.writable = user.optBoolean("upload");
+            permissions.advancedPermissions = user.optBoolean("advancedPermissions");
+            permissions.permissionMask = user.optInt("permissionMask", -1);
+        }
+        return permissions;
+    }
+    public AccountPermissions anonymousPermissions() {
+        AccountPermissions permissions = new AccountPermissions();
+        permissions.writable = prefs.getBoolean("anonymous_upload", false);
+        permissions.advancedPermissions = prefs.getBoolean("anonymous_advanced_permissions", false);
+        permissions.permissionMask = prefs.getInt("anonymous_permission_mask", -1);
+        return permissions;
+    }
+    public static JSONObject putPermissions(JSONObject user, AccountPermissions permissions) throws JSONException {
+        return user.put("upload", permissions.writable).put("advancedPermissions", permissions.advancedPermissions)
+                .put("permissionMask", permissions.permissionMask);
+    }
     public static JSONObject anonymousUser(String root, boolean upload) throws JSONException {
         return new JSONObject().put("anonymous", true).put("name", "anonymous").put("root", root).put("upload", upload);
     }
@@ -75,11 +96,11 @@ public final class HttpSettings implements HttpFileServer.Config {
         return false;
     }
     @Override public HttpFileServer.User anonymous() {
-        if (isAnonymousMode()) return new HttpFileServer.User("匿名用户", new File(root()), prefs.getBoolean("anonymous_upload", false));
+        if (isAnonymousMode()) return new HttpFileServer.User("匿名用户", new File(root()), anonymousPermissions().effectiveMask());
         JSONArray users = users();
         for (int i = 0; i < users.length(); i++) {
             JSONObject user = users.optJSONObject(i);
-            if (isAnonymousUser(user)) return new HttpFileServer.User("匿名用户", new File(user.optString("root")), user.optBoolean("upload"));
+            if (isAnonymousUser(user)) return new HttpFileServer.User("匿名用户", new File(user.optString("root")), permissions(user).effectiveMask());
         }
         return null;
     }
@@ -96,7 +117,7 @@ public final class HttpSettings implements HttpFileServer.Config {
                 try {
                     byte[] actual = derive(password, Base64.decode(user.getString("salt"), Base64.NO_WRAP));
                     byte[] expected = Base64.decode(user.getString("hash"), Base64.NO_WRAP);
-                    if (MessageDigest.isEqual(actual, expected)) return new HttpFileServer.User(name, new File(user.getString("root")), user.optBoolean("upload"));
+                    if (MessageDigest.isEqual(actual, expected)) return new HttpFileServer.User(name, new File(user.getString("root")), permissions(user).effectiveMask());
                 } catch (Exception ignored) { }
                 return null;
             }

@@ -6,6 +6,7 @@ import android.view.*;
 import android.widget.*;
 import androidx.appcompat.app.AlertDialog;
 import com.github.ghmxr.ftpshare.R;
+import com.github.ghmxr.ftpshare.data.AccountPermissions;
 import com.github.ghmxr.ftpshare.http.HttpSettings;
 import com.github.ghmxr.ftpshare.services.HttpService;
 import com.google.android.material.snackbar.Snackbar;
@@ -49,8 +50,9 @@ public final class HttpServiceAccountActivity extends BaseActivity {
                 JSONObject user = (JSONObject) getItem(position);
                 ((TextView) row.findViewById(R.id.text_account)).setText(user == null || HttpSettings.isAnonymousUser(user) ? getString(R.string.account_anonymous_label) : user.optString("name"));
                 ((TextView) row.findViewById(R.id.text_path)).setText(user == null ? settings.root() : user.optString("root"));
-                boolean upload = user == null ? settings.prefs.getBoolean("anonymous_upload", false) : user.optBoolean("upload");
-                ((TextView) row.findViewById(R.id.text_writable)).setText(upload ? getString(R.string.http_account_read_upload) : getString(R.string.http_account_readonly));
+                AccountPermissions permissions = user == null ? settings.anonymousPermissions() : HttpSettings.permissions(user);
+                ((TextView) row.findViewById(R.id.text_writable)).setText(permissions.advancedPermissions ? getString(R.string.account_permission_custom)
+                        : permissions.writable ? getString(R.string.http_account_read_upload) : getString(R.string.http_account_readonly));
                 return row;
             }
         });

@@ -7,6 +7,8 @@ import android.view.*;
 import android.widget.*;
 import androidx.appcompat.app.AlertDialog;
 import com.github.ghmxr.ftpshare.R;
+import com.github.ghmxr.ftpshare.data.AccountPermissions;
+import com.github.ghmxr.ftpshare.ui.AccountPermissionEditor;
 import com.github.ghmxr.ftpshare.http.HttpSettings;
 import com.github.ghmxr.ftpshare.services.HttpService;
 import com.github.ghmxr.ftpshare.utils.StorageAccess;
@@ -19,9 +21,9 @@ public final class HttpAccountActivity extends BaseActivity {
     private HttpSettings settings;
     private JSONObject previous;
     private int index;
-    private boolean anonymous, anonymousMode, upload, dirty, saving;
+    private boolean anonymous, anonymousMode, dirty, saving;
     private String name, password = "", root;
-    private CheckBox uploadBox;
+    private AccountPermissions permissions;
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
         settings = new HttpSettings(this);
@@ -31,12 +33,17 @@ public final class HttpAccountActivity extends BaseActivity {
         previous = index < 0 ? null : settings.users().optJSONObject(index);
         name = previous == null ? "" : previous.optString("name");
         root = previous == null ? settings.root() : previous.optString("root");
-        upload = anonymous && anonymousMode ? settings.prefs.getBoolean("anonymous_upload", false) : previous != null && previous.optBoolean("upload");
-        if (state != null) { name = state.getString("name", name); password = state.getString("password", ""); root = state.getString("root", root); upload = state.getBoolean("upload"); dirty = state.getBoolean("dirty"); }
+        permissions = anonymous && anonymousMode ? settings.anonymousPermissions() : HttpSettings.permissions(previous);
+        if (state != null) {
+            name = state.getString("name", name); password = state.getString("password", ""); root = state.getString("root", root);
+            AccountPermissions restored = (AccountPermissions) state.getSerializable("permissions");
+            if (restored != null) permissions = restored;
+            dirty = state.getBoolean("dirty");
+        }
         setContentView(R.layout.activity_account);
         getSupportActionBar().setDisplayHomeAsUpEnabled(true);
         getSupportActionBar().setTitle(anonymous ? R.string.account_anonymous_label : previous == null ? R.string.activity_title_add : R.string.activity_title_edit);
-        ((View) findViewById(R.id.permission_advanced_row).getParent()).setVisibility(View.GONE);
+        new AccountPermissionEditor(findViewById(android.R.id.content), permissions, () -> !blocked(), () -> dirty = true);
         findViewById(R.id.account_user).setVisibility(anonymous ? View.GONE : View.VISIBLE);
         findViewById(R.id.account_password).setVisibility(anonymous ? View.GONE : View.VISIBLE);
         findViewById(R.id.account_user).setOnClickListener(v -> editText(false));
@@ -45,12 +52,6 @@ public final class HttpAccountActivity extends BaseActivity {
             if (blocked() || !StorageAccess.ensure(this)) return;
             startActivityForResult(new Intent(this, FolderSelectorActivity.class).putExtra(FolderSelectorActivity.Companion.getEXTRA_CURRENT_PATH(), root), 1);
         });
-        View writable = findViewById(R.id.account_writable); writable.setVisibility(View.VISIBLE);
-        LinearLayout labels = (LinearLayout) ((ViewGroup) writable).getChildAt(0);
-        ((TextView) labels.getChildAt(0)).setText(R.string.http_account_upload);
-        ((TextView) labels.getChildAt(1)).setText(R.string.http_account_read_download);
-        uploadBox = findViewById(R.id.account_writable_cb); uploadBox.setChecked(upload);
-        writable.setOnClickListener(v -> { if (!blocked()) { upload = !upload; uploadBox.setChecked(upload); dirty = true; } });
         refresh();
     }
     private void refresh() {
@@ -99,11 +100,16 @@ public final class HttpAccountActivity extends BaseActivity {
     private void save() {
         if (blocked()) return;
         if (!new File(root).isDirectory()) { toast(getString(R.string.http_account_shared_folder_missing)); return; }
-        if (anonymous && anonymousMode) { settings.prefs.edit().putString("root", root).putBoolean("anonymous_upload", upload).apply(); finish(); return; }
+        if (anonymous && anonymousMode) {
+            settings.prefs.edit().putString("root", root).putBoolean("anonymous_upload", permissions.writable)
+                    .putBoolean("anonymous_advanced_permissions", permissions.advancedPermissions)
+                    .putInt("anonymous_permission_mask", permissions.permissionMask).apply();
+            finish(); return;
+        }
         JSONArray users = settings.users();
         if (anonymous) {
             for (int i = 0; i < users.length(); i++) if (i != index && HttpSettings.isAnonymousUser(users.optJSONObject(i))) { toast(getString(R.string.http_account_name_exists)); return; }
-            try { saveUser(users, HttpSettings.anonymousUser(root, upload)); }
+            try { saveUser(users, HttpSettings.putPermissions(HttpSettings.anonymousUser(root, permissions.writable), permissions)); }
             catch (JSONException e) { toast(getString(R.string.http_account_save_failed)); }
             return;
         }
@@ -114,10 +120,11 @@ public final class HttpAccountActivity extends BaseActivity {
             if (i != index && user != null && name.equals(user.optString("name"))) { toast(getString(R.string.http_account_name_exists)); return; }
         }
         saving = true;
-        String nextName = name, secret = password, path = root; boolean nextUpload = upload;
+        String nextName = name, secret = password, path = root;
+        AccountPermissions nextPermissions = permissions.snapshot();
         new Thread(() -> {
             try {
-                JSONObject user = HttpSettings.user(nextName, secret, path, nextUpload, true, previous);
+                JSONObject user = HttpSettings.putPermissions(HttpSettings.user(nextName, secret, path, nextPermissions.writable, true, previous), nextPermissions);
                 runOnUiThread(() -> {
                     saving = false; if (isFinishing() || isDestroyed() || blocked()) return;
                     try { saveUser(users, user); }
@@ -145,6 +152,6 @@ public final class HttpAccountActivity extends BaseActivity {
         }
     }
     @Override protected void onSaveInstanceState(Bundle state) {
-        super.onSaveInstanceState(state); state.putString("name", name); state.putString("password", password); state.putString("root", root); state.putBoolean("upload", upload); state.putBoolean("dirty", dirty);
+        super.onSaveInstanceState(state); state.putString("name", name); state.putString("password", password); state.putString("root", root); state.putSerializable("permissions", permissions.snapshot()); state.putBoolean("dirty", dirty);
     }
 }

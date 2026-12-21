@@ -1,6 +1,7 @@
 package com.github.ghmxr.ftpshare;
 
 import com.github.ghmxr.ftpshare.http.HttpFileServer;
+import com.github.ghmxr.ftpshare.data.AccountPermissions;
 import org.junit.*;
 import org.junit.rules.TemporaryFolder;
 import java.io.*;
@@ -19,6 +20,7 @@ public class HttpFileServerTest {
     private File root;
     private File userRoot;
     private volatile boolean anonymous = true, upload, zip = true, thumbnails = true, documentPreview = true, realAssets;
+    private volatile int permissions = -1;
     private final java.util.concurrent.atomic.AtomicInteger loginChecks = new java.util.concurrent.atomic.AtomicInteger();
     private String loginName = "alice", loginPassword = "secret";
     private String networks = "";
@@ -39,8 +41,8 @@ public class HttpFileServerTest {
     private HttpFileServer.Config config() {
         return new HttpFileServer.Config() {
             public String networks() { return networks; }
-            public HttpFileServer.User anonymous() { return anonymous ? new HttpFileServer.User("guest", root, upload) : null; }
-            public HttpFileServer.User login(String name, String password) { loginChecks.incrementAndGet(); return name.equals(loginName) && password.equals(loginPassword) ? new HttpFileServer.User(name, userRoot, true) : null; }
+            public HttpFileServer.User anonymous() { return anonymous ? permissions < 0 ? new HttpFileServer.User("guest", root, upload) : new HttpFileServer.User("guest", root, permissions) : null; }
+            public HttpFileServer.User login(String name, String password) { loginChecks.incrementAndGet(); return name.equals(loginName) && password.equals(loginPassword) ? new HttpFileServer.User(name, userRoot, permissions < 0 ? AccountPermissions.ALL : permissions) : null; }
             public boolean zipEnabled() { return zip; }
             public String defaultView() { return "list"; }
             public boolean thumbnailsEnabled() { return thumbnails; }
@@ -60,6 +62,91 @@ public class HttpFileServerTest {
         assertEquals(status, response.status());
         assertEquals(status == 401 ? "{\"error\":\"Authentication failed\"}" : "{\"error\":\"Access denied\"}", response.text());
         assertTrue(response.header.startsWith(status == 401 ? "HTTP/1.1 401 Unauthorized\r\n" : "HTTP/1.1 403 Forbidden\r\n"));
+    }
+    @Test public void advancedPermissionsDenyEveryContentRouteIncludingHeadAndBundle() throws Exception {
+        Files.write(new File(root, "secret.txt").toPath(), "secret".getBytes(StandardCharsets.UTF_8));
+        permissions = 0;
+        Response list = request("GET", "/api/list", "", "");
+        assertEquals(200, list.status());
+        for (String permission : new String[]{"download", "upload", "delete", "rename", "createDirectory", "thumbnails", "documentPreview"})
+            assertTrue(permission, list.text().contains("\"" + permission + "\":false"));
+        for (String route : new String[]{"download", "media", "document", "file", "thumbnail", "bundle"})
+            assertAccessError(request("GET", "/api/" + route + "?path=secret.txt", "", ""), 403);
+        for (String route : new String[]{"download", "media", "document"})
+            assertEquals(403, request("HEAD", "/api/" + route + "?path=secret.txt", "", "").status());
+        assertAccessError(post("/api/bundle", "count=1&path0=secret.txt"), 403);
+        assertEquals(200, request("GET", "/api/search?q=secret", "", "").status());
+        permissions = AccountPermissions.DOWNLOAD;
+        assertEquals("secret", request("GET", "/api/download?path=secret.txt", "", "").text());
+    }
+    @Test public void independentWritePermissionsCannotAuthorizeOtherMutations() throws Exception {
+        for (int bit : new int[]{AccountPermissions.UPLOAD, AccountPermissions.DELETE, AccountPermissions.RENAME, AccountPermissions.CREATE_DIRECTORY}) {
+            permissions = bit;
+            Files.write(new File(root, "original").toPath(), new byte[]{1});
+            if (bit != AccountPermissions.UPLOAD) {
+                assertAccessError(post("/api/upload?path=new-file", "data"), 403);
+                assertAccessError(request("GET", "/api/upload-check?path=new-file", "", ""), 403);
+            }
+            if (bit != AccountPermissions.DELETE) assertAccessError(post("/api/delete", "count=1&path0=original"), 403);
+            if (bit != AccountPermissions.RENAME) {
+                assertAccessError(post("/api/rename", "path=original&name=renamed"), 403);
+                assertAccessError(post("/api/move", "path=original&dest=target"), 403);
+            }
+            if (bit != AccountPermissions.CREATE_DIRECTORY) assertAccessError(post("/api/mkdir?path=new-dir", ""), 403);
+            assertAccessError(post("/api/copy", "path=original&dest=target"), 403);
+            assertTrue(new File(root, "original").exists());
+            assertFalse(new File(root, "new-file").exists());
+            assertFalse(new File(root, "new-dir").exists());
+        }
+    }
+    @Test public void eachWritePermissionWorksIndependently() throws Exception {
+        permissions = AccountPermissions.UPLOAD;
+        assertEquals(200, post("/api/upload?path=original", "data").status());
+        assertEquals(200, post("/api/upload?path=original&conflict=replace", "replacement").status());
+        assertArrayEquals("replacement".getBytes(StandardCharsets.UTF_8), Files.readAllBytes(new File(root, "original").toPath()));
+        assertAccessError(post("/api/upload?path=nested/file", "data"), 403);
+        assertFalse(new File(root, "nested").exists());
+        permissions = AccountPermissions.CREATE_DIRECTORY;
+        assertEquals(200, post("/api/mkdir?path=target", "").status());
+        permissions = AccountPermissions.RENAME;
+        assertEquals(200, post("/api/rename", "path=original&name=renamed").status());
+        assertEquals(200, post("/api/move", "path=renamed&dest=target").status());
+        permissions = AccountPermissions.DELETE;
+        assertEquals(200, post("/api/delete", "count=1&path0=target").status());
+        assertFalse(new File(root, "target").exists());
+        permissions = AccountPermissions.UPLOAD | AccountPermissions.CREATE_DIRECTORY;
+        assertEquals(200, post("/api/upload?path=nested/file", "data").status());
+    }
+    @Test public void copyingDirectoriesAndReplacingTargetsCheckAdditionalPermissions() throws Exception {
+        File source = new File(root, "source"), destination = new File(root, "dest");
+        assertTrue(source.mkdir()); assertTrue(destination.mkdir());
+        Files.write(new File(source, "file").toPath(), new byte[]{1});
+        Files.write(new File(root, "file").toPath(), new byte[]{2});
+        Files.write(new File(destination, "file").toPath(), new byte[]{3});
+        permissions = AccountPermissions.DOWNLOAD | AccountPermissions.UPLOAD;
+        assertAccessError(post("/api/copy", "path=source&dest=dest"), 403);
+        assertFalse(new File(destination, "source").exists());
+        assertAccessError(post("/api/copy", "path=file&dest=dest&conflict=replace"), 403);
+        assertArrayEquals(new byte[]{3}, Files.readAllBytes(new File(destination, "file").toPath()));
+        assertEquals(200, post("/api/copy", "path=file&dest=dest&conflict=keep").status());
+        permissions |= AccountPermissions.CREATE_DIRECTORY;
+        assertEquals(200, post("/api/copy", "path=source&dest=dest").status());
+        permissions = AccountPermissions.RENAME;
+        assertAccessError(post("/api/move", "path=file&dest=dest&conflict=replace"), 403);
+        assertTrue(new File(root, "file").exists());
+        permissions |= AccountPermissions.DELETE;
+        assertEquals(200, post("/api/move", "path=file&dest=dest&conflict=replace").status());
+        assertArrayEquals(new byte[]{2}, Files.readAllBytes(new File(destination, "file").toPath()));
+    }
+    @Test public void loggedInSessionsRetainTheirOwnPermissionSnapshot() throws Exception {
+        anonymous = false; permissions = AccountPermissions.CREATE_DIRECTORY;
+        Response login = post("/api/login", loginForm("alice", "secret"));
+        String cookie = login.header.split("Set-Cookie: ")[1].split(";")[0];
+        permissions = AccountPermissions.ALL;
+        String headers = "Cookie: " + cookie + "\r\nX-FTPShare: 1\r\n";
+        assertAccessError(request("POST", "/api/upload?path=denied", "data", headers), 403);
+        assertEquals(200, request("POST", "/api/mkdir?path=allowed", "", headers).status());
+        assertFalse(new File(root, "denied").exists());
     }
     @Test public void accessErrorsHideDenialReasonsAcrossPrivateAndPublicRoutes() throws Exception {
         networks = "192.0.2.0/24";

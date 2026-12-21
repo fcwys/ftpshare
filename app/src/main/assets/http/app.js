@@ -606,6 +606,7 @@ function canPreviewDocument(file) {
 function openFile(file) {
   if (!file) return;
   if (file.directory) { navigate(fullPath(file)); return; }
+  if (!can('download')) { toast(t('拒绝访问')); return; }
   if (canPreviewDocument(file)) {
     const target = '/preview.html?path=' + encodeURIComponent(fullPath(file)) + '&name=' + encodeURIComponent(file.name) + '&lang=' + encodeURIComponent(language);
     const opened = window.open(target, '_blank');
@@ -704,7 +705,7 @@ function applyListData(path, data) {
   if (!mode) mode = data.defaultView === 'grid' ? 'grid' : 'list';
   applySize(); updateViewButton();
   $('back').disabled = !path;
-  $('upload-button').hidden = !data.upload; $('create-button').disabled = !data.upload; $('create-button').title = data.upload ? t('新建文件夹') : t('当前用户没有上传权限');
+  $('upload-button').hidden = !data.upload; $('create-button').disabled = !data.createDirectory;
   if (scope !== data.scope) { scope = data.scope || ''; favorites = []; renderFavorites(); loadFavorites(); }
   selected = new Set(Array.from(selected).filter(key => entries.some(f => entryKey(f) === key)));
   renderPathHeader(); render(); renderFavorites();
@@ -779,8 +780,8 @@ function updateSelection() {
   const cancel = $('select-cancel'); cancel.hidden = !(selected.size > 1 || selectMode);
   const count = $('count'); count.hidden = true; count.textContent = '';
    document.title = selected.size ? t('已选择{count}项 - 文件共享', {count:selected.size}) : t('文件共享 - FTP Share');
-  $('download-selected').disabled = !selected.size; $('download-selected').title = t('下载所选项目');
-  $('delete-selected').disabled = !user || !user.upload || !selected.size; $('delete-selected').title = user && user.upload ? t('删除所选项目') : t('当前用户没有删除权限');
+  $('download-selected').disabled = !can('download') || !selected.size; $('download-selected').title = t('下载所选项目');
+  $('delete-selected').disabled = !can('delete') || !selected.size; $('delete-selected').title = can('delete') ? t('删除所选项目') : t('当前用户没有删除权限');
   document.body.classList.toggle('select-mode', selectMode);
   updateMenuStates();
 }
@@ -832,28 +833,37 @@ function toggleMenu(menu, button) {
   const wasHidden = menu.hidden; closeMenus(); if (!wasHidden) return;
   const rect = button.getBoundingClientRect(); openMenu(menu, rect.left, rect.bottom + 6, rect); button.setAttribute('aria-expanded', 'true');
 }
+function can(permission) { return !!(user && user[permission]); }
+function canTransfer(kind, files = []) {
+  return kind === 'cut' ? can('rename')
+    : can('download') && can('upload') && (!files.some(file => file.directory) || can('createDirectory'));
+}
 function updateMenuStates() {
-  const writable = !!(user && user.upload);
-  $('create-button').title = t(writable ? '新建文件夹' : '当前用户没有上传权限');
+  const writable = can('upload');
+  const files = selectedFiles();
+  const copy = canTransfer('copy', files), move = can('rename');
+  const paste = clipboard && canTransfer(clipboard.kind, clipboard.items || []);
+  $('create-button').disabled = !can('createDirectory');
+  $('create-button').title = t(can('createDirectory') ? '新建文件夹' : '拒绝访问');
   for (const button of $$('.popover [data-view]')) setChecked(button, button.dataset.view === mode);
   for (const button of $$('#sort-menu [data-sort]')) setChecked(button, button.dataset.sort === sort);
   for (const button of $$('#sort-menu [data-direction]')) setChecked(button, button.dataset.direction === direction);
   setChecked($('show-hidden'), showHidden); setChecked($('hide-hidden'), !showHidden);
   $('show-hidden').classList.add('has-check'); $('hide-hidden').classList.add('has-check');
-  $('toolbar-rename').disabled = !writable || selected.size !== 1;
-  $('toolbar-copy').disabled = !writable || selected.size === 0;
-  $('toolbar-cut').disabled = !writable || selected.size === 0;
-  $('toolbar-paste').disabled = !writable || !clipboard;
+  $('toolbar-rename').disabled = !move || selected.size !== 1;
+  $('toolbar-copy').disabled = !copy || selected.size === 0;
+  $('toolbar-cut').disabled = !move || selected.size === 0;
+  $('toolbar-paste').disabled = !paste;
   $('toolbar-paste').classList.toggle('has-check', false);
-  $('context-rename').disabled = !writable || selected.size !== 1;
-  $('context-copy').disabled = !writable || selected.size === 0;
-  $('context-cut').disabled = !writable || selected.size === 0;
-  $('context-delete').disabled = !writable || selected.size === 0;
-  $('blank-upload-files').disabled = !writable; $('blank-upload-folder').disabled = !writable;
-  $('blank-new-folder').disabled = !writable; $('blank-paste').disabled = !writable || !clipboard;
+  $('context-rename').disabled = !move || selected.size !== 1;
+  $('context-copy').disabled = !copy || selected.size === 0;
+  $('context-cut').disabled = !move || selected.size === 0;
+  $('context-delete').disabled = !can('delete') || selected.size === 0;
+  $('blank-upload-files').disabled = !writable; $('blank-upload-folder').disabled = !writable || !can('createDirectory');
+  $('blank-new-folder').disabled = !can('createDirectory'); $('blank-paste').disabled = !paste;
   const inFavorites = favorites.some(item => item.path === current);
   $('blank-favorite').disabled = !current || inFavorites; setMenuLabel('blank-favorite', inFavorites ? t('已在侧栏中') : t('添加到侧栏'));
-  $('choose-files').disabled = false; $('choose-folder').disabled = false;
+  $('choose-files').disabled = !writable; $('choose-folder').disabled = !writable || !can('createDirectory');
   for (const button of $$('#theme-menu [data-theme]')) setChecked(button, button.dataset.theme === themePreference);
   for (const button of $$('#language-menu [data-language]')) setChecked(button, button.dataset.language === language);
 }
@@ -886,7 +896,7 @@ function render() {
   for (const file of filtered) {
     const key = entryKey(file); const row = document.createElement('article'); row.className = 'file-row'; row.dataset.key = key; row.dataset.name = file.name; row.dataset.path = fullPath(file); if (file.directory) row.dataset.directory = '1';
     row.setAttribute('role', 'option'); row.setAttribute('aria-selected', 'false'); row.tabIndex = -1; row.title = fullPath(file);
-    if (user && user.upload) row.draggable = true;
+    if (can('rename')) row.draggable = true;
     row.onclick = event => {
       if (suppressClick || event.target.closest('a,input')) return;
       if (matchMedia('(pointer:coarse)').matches && !selectMode) { openFile(file); return; }
@@ -967,9 +977,9 @@ $('search-clear').onclick = () => { $('search').value = ''; updateSearchClear();
 function showContext(event, file) {
   closeMenus(); contextFile = file; const key = entryKey(file);
   if (!selected.has(key)) { selected = new Set([key]); selectionAnchor = key; updateSelection(); }
-  const writable = !!(user && user.upload); const one = selected.size === 1;
-  $('context-open').disabled = false; $('context-download').disabled = false;
-  $('context-rename').disabled = !writable || !one; $('context-copy').disabled = !writable; $('context-cut').disabled = !writable; $('context-delete').disabled = !writable;
+  const one = selected.size === 1;
+  updateMenuStates();
+  $('context-open').disabled = !file.directory && !can('download'); $('context-download').disabled = !can('download');
   const canFavorite = file.directory && one; $('context-favorite').hidden = !canFavorite;
   const inFavorites = canFavorite && favorites.some(item => item.path === fullPath(file));
   setMenuLabel('context-favorite', inFavorites ? t('从侧栏中移除') : t('添加到侧栏'));
@@ -1094,7 +1104,7 @@ $('size-smaller').onclick = () => adjustSize(-1); $('size-larger').onclick = () 
 
 /* 新建文件夹 */
 function showCreateFolder() {
-  if (!user || !user.upload) { toast(t('拒绝访问')); return; }
+  if (!can('createDirectory')) { toast(t('拒绝访问')); return; }
   $('create-form').reset(); $('create-error').textContent = ''; $('create-submit').disabled = true; $('create-dialog').showModal(); $('create-name').focus();
 }
 $('create-cancel').onclick = () => $('create-dialog').close();
@@ -1110,7 +1120,7 @@ $('create-form').onsubmit = async event => {
 
 /* 重命名 */
 function startRename(file) {
-  if (!user || !user.upload) { toast(t('拒绝访问')); return; }
+  if (!can('rename')) { toast(t('拒绝访问')); return; }
   renameTarget = file; $('rename-error').textContent = ''; $('rename-input').value = file.name; $('rename-submit').disabled = false;
   $('rename-dialog').showModal(); requestAnimationFrame(() => { const input = $('rename-input'); const dot = file.name.lastIndexOf('.'); const end = dot > 0 ? dot : file.name.length; input.focus(); input.setSelectionRange(0, end); });
 }
@@ -1128,7 +1138,7 @@ $('rename-form').onsubmit = async event => {
 
 /* 删除 */
 function requestDelete(files, options = {}) {
-  if (!user || !user.upload) { toast(t('拒绝访问')); return; }
+  if (!can('delete')) { toast(t('拒绝访问')); return; }
   const list = (files || []).filter(Boolean); if (!list.length) return;
   pendingDelete = { files: list, fromPreview: !!options.fromPreview };
   $('delete-error').textContent = ''; $('delete-confirm').disabled = false; $('delete-confirm').textContent = t('删除'); $('delete-cancel').disabled = false;
@@ -1154,12 +1164,12 @@ async function reloadCurrent() {
 
 /* 复制、剪切、粘贴、移动 */
 function setClipboard(kind, files) {
-  if (!user || !user.upload) { toast(t('拒绝访问')); return; }
+  if (!canTransfer(kind, files)) { toast(t('拒绝访问')); return; }
   const paths = files.map(fullPath); if (!paths.length) return; clipboard = { kind, paths, items: files.map(item => ({ path: fullPath(item), directory: !!item.directory })) }; updateMenuStates(); toast(t(kind === 'cut' ? '已剪切{count}个项目' : '已复制{count}个项目',{count:paths.length}));
 }
 function pasteClipboard() {
-  if (!user || !user.upload) { toast(t('拒绝访问')); return; }
   if (!clipboard || !clipboard.paths.length) { toast(t('剪贴板为空')); return; }
+  if (!canTransfer(clipboard.kind, clipboard.items || [])) { toast(t('拒绝访问')); return; }
   pasteInto(current);
 }
 function knownDirectory(path) {
@@ -1168,9 +1178,10 @@ function knownDirectory(path) {
   if (clipboard && Array.isArray(clipboard.items)) { const item = clipboard.items.find(entry => entry.path === path); if (item) return !!item.directory; }
   return false;
 }
-function askConflict(name, directory) {
+function askConflict(name, directory, replaceAllowed = true) {
   return new Promise(resolve => {
     conflictResolve = resolve;
+    $('conflict-replace').disabled = !replaceAllowed;
     $('conflict-title').textContent = t('此位置已存在{type}“{name}”，要替换吗？',{type:t(directory?'文件夹':'文件'),name});
     $('conflict-apply').checked = false; $('conflict-dialog').showModal();
   });
@@ -1181,6 +1192,7 @@ function finishConflict(choice) {
 $('conflict-stop').onclick = () => finishConflict('stop'); $('conflict-skip').onclick = () => finishConflict('skip'); $('conflict-keep').onclick = () => finishConflict('keep'); $('conflict-replace').onclick = () => finishConflict('replace');
 $('conflict-dialog').addEventListener('cancel', event => { event.preventDefault(); });
 async function copyOrMove(kind, dest, paths) {
+  if (!canTransfer(kind, paths.map(path => ({ directory: knownDirectory(path) })))) { toast(t('拒绝访问')); return; }
   let applyAll = null; let failed = false; let stopped = false; let moved = 0;
   for (const sourcePath of paths) {
     const directory = knownDirectory(sourcePath);
@@ -1192,7 +1204,7 @@ async function copyOrMove(kind, dest, paths) {
       await api(endpoint, { method: 'POST', body }); moved++;
     } catch (error) {
       if (error.status === 409 && error.code === 'conflict') {
-        let action = applyAll; if (!action) { const answer = await askConflict(error.conflictName || baseName(sourcePath), directory); action = answer.choice; if (answer.applyAll) applyAll = action; }
+        let action = applyAll; if (!action) { const answer = await askConflict(error.conflictName || baseName(sourcePath), directory, can('delete')); action = answer.choice; if (answer.applyAll) applyAll = action; }
         if (action === 'stop') { stopped = true; break; }
         if (action === 'skip') continue;
         const retry = new URLSearchParams({ path: sourcePath, dest, conflict: action });
@@ -1207,6 +1219,7 @@ function pasteInto(dest) { if (!clipboard) return; copyOrMove(clipboard.kind, de
 
 /* 下载 */
 function downloadItems(files) {
+  if (!can('download')) { toast(t('拒绝访问')); return; }
   const list = (files || []).filter(Boolean); if (!list.length) return;
   if (list.length === 1 && !list[0].directory) { window.location.assign(entryDownloadUrl(list[0])); return; }
   if (list.length === 1 && list[0].directory) {
@@ -1230,6 +1243,7 @@ $('download-separate').onclick = () => {
 };
 $('download-bundle').onclick = () => { const list = pendingDownload.slice(); $('download-dialog').close(); pendingDownload = []; bundleDownload(list); };
 async function bundleDownload(files) {
+  if (!can('download')) { toast(t('拒绝访问')); return; }
   if (!user || !user.zip) { toast(t('服务端已关闭 ZIP 打包下载')); return; }
   try {
     const body = new URLSearchParams({ count: String(files.length), base: current }); files.forEach((file, index) => body.set('path' + index, fullPath(file)));
@@ -1306,6 +1320,7 @@ function setUploadPercent(value) {
 }
 async function upload(items, destination = current) {
   if (!items.length) return; if (!user || !user.upload) { toast(t('拒绝访问')); return; } if (uploading) { toast(t('请等待当前上传完成')); return; }
+  if (items.some(item => item.directory || item.path.includes('/')) && !user.createDirectory) { toast(t('拒绝访问')); return; }
   uploading = true; abortUpload = false;
   const uploadView = current;
   const destinationLoadId = loadId;
@@ -1422,7 +1437,7 @@ function clearUploadDrop() {
   $('drop-overlay').hidden = true; $('drop-overlay').classList.remove('folder-target'); clearDropTarget();
 }
 function showUploadTarget(event) {
-  if (!user || !user.upload || uploading) { clearUploadDrop(); return; }
+  if (!can('upload') || uploading) { clearUploadDrop(); return; }
   const info = dropDestination(event.target);
   const element = info ? info.element : null;
   if (moveDropElement !== element) {
@@ -1451,7 +1466,7 @@ document.addEventListener('dragover', event => {
     } else clearDropTarget();
     return;
   }
-  if (types.includes('Files')) { event.preventDefault(); event.dataTransfer.dropEffect = user && user.upload && !uploading ? 'copy' : 'none'; showUploadTarget(event); }
+  if (types.includes('Files')) { event.preventDefault(); event.dataTransfer.dropEffect = can('upload') && !uploading ? 'copy' : 'none'; showUploadTarget(event); }
 });
 function destInvalid(sourcePath, dest) { return dest === sourcePath || dest.startsWith(sourcePath + '/') || parentPath(sourcePath) === dest; }
 document.addEventListener('dragleave', event => {
@@ -1485,7 +1500,7 @@ document.addEventListener('drop', async event => {
   try { const files = []; for (const item of dropped) { if (item.entry) files.push(...await walk(item.entry)); else if (item.file) files.push({ file: item.file, path: item.file.name }); } await upload(files, destination); } catch (error) { toast(t('无法读取拖入的文件：') + error.message); }
 });
 function startMoveDrag(event, row, file, key) {
-  if (!user || !user.upload) { event.preventDefault(); return; }
+  if (!can('rename')) { event.preventDefault(); return; }
   if (!event.dataTransfer) return;
   if (!selected.has(key)) { selected = new Set([key]); selectionAnchor = key; updateSelection(); }
   const files = selectedFiles(); movePaths = files.map(fullPath); if (!movePaths.length) return;
@@ -1687,6 +1702,7 @@ function previewOpenAnimation(source, generation) {
   previewOpenTimer = setTimeout(() => { if (generation !== previewGeneration) return; media.style.transition = ''; if (previewScale === 1 && previewX === 0 && previewY === 0) media.style.transform = ''; }, 460);
 }
 function openPreview(file) {
+  if (!can('download')) { toast(t('拒绝访问')); return; }
   if (matchMedia('(max-width:768px)').matches) collapseSidebar(true, false);
   closeMenus(); previewReturnFocus = document.activeElement;
   previewItems = visibleEntries.filter(item => mediaKind(item)); previewIndex = previewItems.findIndex(item => entryKey(item) === entryKey(file));
@@ -1766,7 +1782,7 @@ function showPreview(index, opening = false, direction = 0) {
   for (const id of ['preview-minus', 'preview-plus', 'preview-scale']) $(id).disabled = kind === 'video';
   $('preview-scale').value = 100; $('preview-percent').textContent = '100%'; $('preview-scale').style.setProperty('--pct', '0%');
   const sliderWrap = $('preview-scale').closest('.preview-slider-wrap'); if (sliderWrap) sliderWrap.style.setProperty('--preview-pct-px', '0px');
-  $('preview-delete').disabled = !user || !user.upload;
+  $('preview-delete').disabled = !can('delete');
   previewLoadingTimer = setTimeout(() => { if (generation === previewGeneration) $('preview-loading').hidden = false; }, 250);
   previewPending = element; element.draggable = false; element.onerror = () => { if (generation === previewGeneration) previewFailure(kind); };
   const afterLoad = () => {
@@ -1844,7 +1860,7 @@ function renderFilmstrip() {
   }
   $('preview-strip').append(fragment);
 }
-function downloadPreview() { const file = previewFile(); if (file) window.location.assign(entryDownloadUrl(file)); }
+function downloadPreview() { if (!can('download')) { toast(t('拒绝访问')); return; } const file = previewFile(); if (file) window.location.assign(entryDownloadUrl(file)); }
 $('preview-close').onclick = closePreview; $('preview-immersive').onclick = () => setImmersive(!$('media-preview').classList.contains('immersive'));
 $('preview-sidebar').onclick = () => { collapseSidebar(!document.body.classList.contains('sidebar-collapsed')); requestAnimationFrame(fitPreview); };
 $('preview-prev').onclick = () => showPreview(previewIndex - 1, false, -1); $('preview-next').onclick = () => showPreview(previewIndex + 1, false, 1);
