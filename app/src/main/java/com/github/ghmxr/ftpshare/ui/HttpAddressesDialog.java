@@ -44,6 +44,7 @@ public final class HttpAddressesDialog extends AlertDialog {
                 return new AddressHolder(LayoutInflater.from(context).inflate(R.layout.item_ftp_address, parent, false));
             }
             @Override public void onBindViewHolder(@NonNull AddressHolder holder, int position) {
+                holder.itemView.findViewById(R.id.address_divider).setVisibility(position < getItemCount() - 1 ? View.VISIBLE : View.GONE);
                 holder.text.setText(addresses.get(position));
                 holder.text.getPaint().setFlags(Paint.UNDERLINE_TEXT_FLAG);
                 holder.itemView.setOnClickListener(v -> {

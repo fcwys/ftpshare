@@ -88,6 +88,7 @@ public final class FtpClientsDialog {
         @Override public View getView(int position, View convertView, ViewGroup parent) {
             View row = convertView == null ? LayoutInflater.from(context).inflate(R.layout.item_ftp_connected_client, parent, false) : convertView;
             FtpService.ConnectedClient client = clients.get(position);
+            row.findViewById(R.id.client_divider).setVisibility(position < getCount() - 1 ? View.VISIBLE : View.GONE);
             ((TextView) row.findViewById(R.id.ftp_client_label)).setText(client.label());
             row.findViewById(R.id.ftp_client_disconnect).setOnClickListener(v -> {
                 if (callback != null) callback.onDisconnect(client);

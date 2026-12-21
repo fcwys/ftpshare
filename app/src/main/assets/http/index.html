@@ -65,7 +65,7 @@
     <div></div>
   </div>
   <div id="files" role="listbox" aria-label="文件列表" data-i18n-aria-label="文件列表" tabindex="0"><div id="selection-box" hidden></div></div>
-  <div id="empty" hidden><div class="empty-icon" aria-hidden="true">◌</div><h2 data-i18n="文件夹是空的">文件夹是空的</h2><p data-i18n="上传文件，让分享从这里开始">上传文件，让分享从这里开始</p></div>
+  <div id="empty" hidden><svg class="empty-icon" viewBox="0 0 64 41" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><g transform="translate(0 1)" fill="none" fill-rule="evenodd"><ellipse fill="var(--fill-tertiary)" cx="32" cy="33" rx="32" ry="7"/><g fill-rule="nonzero" stroke="currentColor"><path d="M55 12.8 44.9 1.3Q44 0 42.9 0H21.1q-1.2 0-2 1.3L9 12.8V22h46z"/><path d="M41.6 16c0-1.7 1-3 2.2-3H55v18.1c0 2.2-1.3 3.9-3 3.9H12c-1.7 0-3-1.7-3-3.9V13h11.2c1.2 0 2.2 1.3 2.2 3s1 2.9 2.2 2.9h14.8c1.2 0 2.2-1.4 2.2-3" fill="var(--dialog-bg)"/></g></g></svg><h2 data-i18n="文件夹是空的">文件夹是空的</h2><p hidden></p></div>
   <footer><span id="footer-count"></span></footer>
 
 <div id="media-preview" hidden tabindex="-1">
@@ -119,6 +119,7 @@
     </div>
   </div>
 </div>
+<div id="drop-overlay" hidden><div id="drop-hint" role="status" aria-live="polite"><span class="drop-caption"><span id="drop-action"></span> <span id="drop-name"></span></span></div></div>
 </main>
 
 <div id="view-menu" class="popover check-menu" role="menu" hidden>
@@ -315,7 +316,6 @@
 
 <input id="file-input" type="file" multiple hidden>
 <input id="folder-input" type="file" webkitdirectory multiple hidden>
-<div id="drop-overlay" hidden></div>
 <div id="drag-ghost" class="drag-ghost" aria-hidden="true"></div>
 <div id="transfers" hidden>
   <div class="transfer-head"><p class="transfer-title" id="transfer-title"><span data-i18n="正在上传">正在上传</span> <strong id="transfer-name"></strong></p><button id="cancel-upload" type="button" title="取消" aria-label="取消" data-i18n-title="取消" data-i18n-aria-label="取消"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="m4 4 8 8M12 4l-8 8"/></svg></button></div>

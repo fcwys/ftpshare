@@ -1,4 +1,9 @@
 <resources>
+    <string name="http_upload_limit">单文件上传限制</string>
+    <string name="http_upload_limit_summary">单文件最大上传限制，当前 %1$s</string>
+    <string name="http_upload_limit_hint">单位GB，默认 10GB，0 表示无限制。</string>
+    <string name="http_upload_limit_invalid">请输入非负数，最多 3 位小数（GB）</string>
+    <string name="http_upload_unlimited">无限制</string>
     <string name="http_document_preview">启用文档在线预览</string>
     <string name="http_document_preview_summary">在浏览器中预览受支持的文档</string>
     <string name="app_name" translatable="false">FTP Share</string>

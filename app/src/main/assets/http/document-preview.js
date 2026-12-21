@@ -222,6 +222,10 @@ import { mountViewer } from '/file-viewer/3.4.2/viewer.js';
     if (error) console.error('Document preview failed:', error);
     document.getElementById('viewer').setAttribute('aria-busy', 'false');
     message.hidden = false;
+    if (error === 401 || error === 403) {
+      message.textContent = error === 401 ? text('身份验证失败', 'Authentication failed') : text('拒绝访问', 'Access denied');
+      return;
+    }
     message.textContent = text('无法预览此文件。请确认服务与文档在线预览已启用、已登录，或下载后打开。', 'Unable to preview this file. Check that the service and document preview are enabled and you are signed in, or download it to open.');
     if (window.FTPSharePreviewAliases?.[extension]) message.textContent = text('无法预览此 WPS 文件。支持 Office 兼容格式的 WPS 文档；旧版私有格式、加密或损坏的文件请下载后使用 WPS 打开。', 'Unable to preview this WPS file. Office-compatible WPS documents are supported; download legacy proprietary, encrypted or damaged files to open in WPS.');
   };
@@ -229,7 +233,8 @@ import { mountViewer } from '/file-viewer/3.4.2/viewer.js';
     message.textContent = text('正在加载预览…', 'Loading preview…');
     if (!(window.FTPSharePreviewExtensions || []).includes(extension)) { failed(); return; }
     const response = await fetch('/api/list?path=', { credentials: 'same-origin' });
-    if (!response.ok || !(await response.json()).documentPreview) { failed(); return; }
+    if (!response.ok) { failed(response.status); return; }
+    if (!(await response.json()).documentPreview) { failed(403); return; }
     const sourceUrl = '/api/document?path=' + encodeURIComponent(path);
     const alias = window.FTPSharePreviewAliases?.[extension];
     if (extension === 'mmd' || extension === 'mermaid') rendererExtension = 'ftpshare-mermaid';
@@ -237,7 +242,7 @@ import { mountViewer } from '/file-viewer/3.4.2/viewer.js';
       // WPS extensions can wrap either binary Office or OOXML data. Read only
       // the container signature; keep the original name and download URL.
       const signature = await fetch(sourceUrl, { credentials: 'same-origin', headers: { Range: 'bytes=0-7' } });
-      if (signature.status !== 206) { if (signature.body) await signature.body.cancel(); failed(); return; }
+      if (signature.status !== 206) { if (signature.body) await signature.body.cancel(); failed(signature.status); return; }
       const bytes = new Uint8Array(await signature.arrayBuffer());
       const ole = [0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1];
       if (ole.every((byte, index) => bytes[index] === byte)) rendererExtension = alias[0];

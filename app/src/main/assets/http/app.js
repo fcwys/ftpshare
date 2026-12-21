@@ -5,6 +5,9 @@ const $$ = (selector, root = document) => Array.from(root.querySelectorAll(selec
 let language = 'zh-CN';
 try { if (localStorage.getItem('ftpshare-language') === 'en') language = 'en'; } catch (_) {}
 const ENGLISH = {
+  "上传到": "Upload to",
+  "身份验证失败": "Authentication failed",
+  "拒绝访问": "Access denied",
   "预览": "Preview",
   "文件共享 - FTP Share": "File Sharing - FTP Share",
   "文件共享": "File Sharing",
@@ -40,7 +43,6 @@ const ENGLISH = {
   "文件列表": "File list",
   "路径": "Path",
   "文件夹是空的": "This folder is empty",
-  "上传文件，让分享从这里开始": "Upload files to start sharing",
   "切换侧栏": "Toggle sidebar",
   "返回": "Back",
   "切换全屏": "Toggle full screen",
@@ -255,6 +257,8 @@ const ENGLISH = {
   "请输入有效名称，名称不能包含 / \\ ? * : | < >": "Enter a valid name without reserved characters."
 };
 function t(key, values = {}) {
+  if (key === 'Authentication failed') key = '身份验证失败';
+  if (key === 'Access denied') key = '拒绝访问';
   const text = language === 'en' ? (ENGLISH[key] || key) : key;
   return String(text).replace(/\{(\w+)\}/g, (match, name) => Object.prototype.hasOwnProperty.call(values, name) ? String(values[name]) : match);
 }
@@ -815,7 +819,15 @@ function positionMenu(menu, x, y, anchor) {
   if (host) { const bounds = host.getBoundingClientRect(); left -= bounds.left; top -= bounds.top; }
   menu.style.left = Math.round(left) + 'px'; menu.style.top = Math.round(top) + 'px';
 }
-function openMenu(menu, x, y, anchor) { closeMenus(); menu.hidden = false; positionMenu(menu, x, y, anchor); }
+function openMenu(menu, x, y, anchor) {
+  closeMenus();
+  menu.querySelectorAll('hr').forEach(line => {
+    let next = line.nextElementSibling;
+    while (next && (next.hidden || next.tagName === 'HR')) next = next.nextElementSibling;
+    line.hidden = !next;
+  });
+  menu.hidden = false; positionMenu(menu, x, y, anchor);
+}
 function toggleMenu(menu, button) {
   const wasHidden = menu.hidden; closeMenus(); if (!wasHidden) return;
   const rect = button.getBoundingClientRect(); openMenu(menu, rect.left, rect.bottom + 6, rect); button.setAttribute('aria-expanded', 'true');
@@ -904,7 +916,8 @@ function render() {
   const empty = $('empty'); empty.hidden = filtered.length > 0;
   const term = $('search').value.trim();
   empty.querySelector('h2').textContent = term ? t('没有找到匹配的文件') : t('文件夹是空的');
-  empty.querySelector('p').textContent = term ? t('试试其他关键词') : (user && user.upload ? t('上传文件，让分享从这里开始') : t('这里暂时没有文件'));
+  empty.querySelector('p').textContent = term ? t('试试其他关键词') : '';
+  empty.querySelector('p').hidden = !term;
   for (const button of $$('#table-head [data-sort]')) {
     const active = button.dataset.sort === sort; button.classList.toggle('active', active); button.classList.toggle('descending', active && direction === 'desc');
     const old = button.querySelector('.sort-arrow'); if (old) old.remove();
@@ -1081,7 +1094,7 @@ $('size-smaller').onclick = () => adjustSize(-1); $('size-larger').onclick = () 
 
 /* 新建文件夹 */
 function showCreateFolder() {
-  if (!user || !user.upload) { toast(t('当前用户没有上传权限')); return; }
+  if (!user || !user.upload) { toast(t('拒绝访问')); return; }
   $('create-form').reset(); $('create-error').textContent = ''; $('create-submit').disabled = true; $('create-dialog').showModal(); $('create-name').focus();
 }
 $('create-cancel').onclick = () => $('create-dialog').close();
@@ -1097,7 +1110,7 @@ $('create-form').onsubmit = async event => {
 
 /* 重命名 */
 function startRename(file) {
-  if (!user || !user.upload) { toast(t('当前用户没有修改权限')); return; }
+  if (!user || !user.upload) { toast(t('拒绝访问')); return; }
   renameTarget = file; $('rename-error').textContent = ''; $('rename-input').value = file.name; $('rename-submit').disabled = false;
   $('rename-dialog').showModal(); requestAnimationFrame(() => { const input = $('rename-input'); const dot = file.name.lastIndexOf('.'); const end = dot > 0 ? dot : file.name.length; input.focus(); input.setSelectionRange(0, end); });
 }
@@ -1115,7 +1128,7 @@ $('rename-form').onsubmit = async event => {
 
 /* 删除 */
 function requestDelete(files, options = {}) {
-  if (!user || !user.upload) { toast(t('当前用户没有删除权限')); return; }
+  if (!user || !user.upload) { toast(t('拒绝访问')); return; }
   const list = (files || []).filter(Boolean); if (!list.length) return;
   pendingDelete = { files: list, fromPreview: !!options.fromPreview };
   $('delete-error').textContent = ''; $('delete-confirm').disabled = false; $('delete-confirm').textContent = t('删除'); $('delete-cancel').disabled = false;
@@ -1141,11 +1154,11 @@ async function reloadCurrent() {
 
 /* 复制、剪切、粘贴、移动 */
 function setClipboard(kind, files) {
-  if (!user || !user.upload) { toast(t('当前用户没有写入权限')); return; }
+  if (!user || !user.upload) { toast(t('拒绝访问')); return; }
   const paths = files.map(fullPath); if (!paths.length) return; clipboard = { kind, paths, items: files.map(item => ({ path: fullPath(item), directory: !!item.directory })) }; updateMenuStates(); toast(t(kind === 'cut' ? '已剪切{count}个项目' : '已复制{count}个项目',{count:paths.length}));
 }
 function pasteClipboard() {
-  if (!user || !user.upload) { toast(t('当前用户没有写入权限')); return; }
+  if (!user || !user.upload) { toast(t('拒绝访问')); return; }
   if (!clipboard || !clipboard.paths.length) { toast(t('剪贴板为空')); return; }
   pasteInto(current);
 }
@@ -1291,10 +1304,11 @@ function setUploadPercent(value) {
   $('progress-fill').style.width = percent + '%';
   $('progress').setAttribute('aria-valuenow', String(Math.round(percent)));
 }
-async function upload(items) {
-  if (!items.length) return; if (!user || !user.upload) { toast(t('当前用户无上传权限')); return; } if (uploading) { toast(t('请等待当前上传完成')); return; }
+async function upload(items, destination = current) {
+  if (!items.length) return; if (!user || !user.upload) { toast(t('拒绝访问')); return; } if (uploading) { toast(t('请等待当前上传完成')); return; }
   uploading = true; abortUpload = false;
-  const destination = current;
+  const uploadView = current;
+  const destinationLoadId = loadId;
   const totalSize = items.reduce((sum, item) => sum + (item.file ? item.file.size : 0), 0);
   const startedAt = Date.now();
   let completedBytes = 0, failure = '', stopped = false, applyAll = '';
@@ -1357,7 +1371,9 @@ async function upload(items) {
   } finally {
     uploading = false; abortUpload = false; activeXHR = null; $('transfers').hidden = true;
     invalidateListCache();
-    await load(destination, { force: true });
+    // A completed upload must not replace navigation or search started while it ran.
+    if (loadId === destinationLoadId && current === uploadView && !searchMode)
+      await load(uploadView, { force: true });
   }
 }
 $('cancel-upload').onclick = () => { if (!uploading) return; abortUpload = true; if (activeXHR) activeXHR.abort(); $('transfers').hidden = true; };
@@ -1365,7 +1381,7 @@ window.addEventListener('beforeunload', event => { if (uploading) { event.preven
 
 /* 外部拖拽上传与内部拖拽移动 */
 let dragDepth = 0; let movePaths = []; let moveDropElement = null; let moveRow = null;
-document.addEventListener('dragenter', event => { if (Array.from(event.dataTransfer ? event.dataTransfer.types : []).includes('Files')) { event.preventDefault(); dragDepth++; if (user && user.upload && !uploading) $('drop-overlay').hidden = false; } });
+document.addEventListener('dragenter', event => { if (Array.from(event.dataTransfer ? event.dataTransfer.types : []).includes('Files')) { event.preventDefault(); dragDepth++; showUploadTarget(event); } });
 function buildDragGhost(files) {
   const ghost = $('drag-ghost'); ghost.replaceChildren();
   if (files.length > 1) { const badge = document.createElement('span'); badge.className = 'drag-ghost-count'; badge.textContent = String(files.length); ghost.append(badge); }
@@ -1402,6 +1418,27 @@ function dropDestination(target) {
   return null;
 }
 function clearDropTarget() { if (moveDropElement) moveDropElement.classList.remove('drop-target'); moveDropElement = null; }
+function clearUploadDrop() {
+  $('drop-overlay').hidden = true; $('drop-overlay').classList.remove('folder-target'); clearDropTarget();
+}
+function showUploadTarget(event) {
+  if (!user || !user.upload || uploading) { clearUploadDrop(); return; }
+  const info = dropDestination(event.target);
+  const element = info ? info.element : null;
+  if (moveDropElement !== element) {
+    clearDropTarget();
+    if (element) { moveDropElement = element; moveDropElement.classList.add('drop-target'); }
+  }
+  $('drop-overlay').hidden = false;
+  $('drop-overlay').classList.toggle('folder-target', !!info);
+  const hint = $('drop-hint');
+  const destination = info ? info.dest : current;
+  const name = baseName(destination) || t('共享内容');
+  if ($('drop-action').textContent !== t('上传到')) $('drop-action').textContent = t('上传到');
+  if ($('drop-name').textContent !== name) $('drop-name').textContent = name;
+  hint.style.left = Math.max(12, Math.min(event.clientX + 72, window.innerWidth - hint.offsetWidth - 12)) + 'px';
+  hint.style.top = Math.max(12, Math.min(event.clientY - hint.offsetHeight / 2, window.innerHeight - hint.offsetHeight - 12)) + 'px';
+}
 document.addEventListener('dragover', event => {
   const types = Array.from(event.dataTransfer ? event.dataTransfer.types : []);
   if (movePaths.length) {
@@ -1414,13 +1451,14 @@ document.addEventListener('dragover', event => {
     } else clearDropTarget();
     return;
   }
-  if (types.includes('Files')) { event.preventDefault(); event.dataTransfer.dropEffect = user && user.upload && !uploading ? 'copy' : 'none'; }
+  if (types.includes('Files')) { event.preventDefault(); event.dataTransfer.dropEffect = user && user.upload && !uploading ? 'copy' : 'none'; showUploadTarget(event); }
 });
 function destInvalid(sourcePath, dest) { return dest === sourcePath || dest.startsWith(sourcePath + '/') || parentPath(sourcePath) === dest; }
 document.addEventListener('dragleave', event => {
   if (movePaths.length) { if (moveDropElement && (!event.relatedTarget || !moveDropElement.contains(event.relatedTarget))) clearDropTarget(); return; }
-  if (--dragDepth <= 0) { dragDepth = 0; $('drop-overlay').hidden = true; }
+  if (--dragDepth <= 0) { dragDepth = 0; clearUploadDrop(); }
 });
+document.addEventListener('dragend', () => { dragDepth = 0; clearUploadDrop(); });
 let moveResolve = null;
 function askMove(dest) {
   return new Promise(resolve => {
@@ -1438,10 +1476,13 @@ document.addEventListener('drop', async event => {
     event.preventDefault(); const info = dropDestination(event.target); const paths = movePaths.slice(); const dest = info ? info.dest : ''; resetMoveDrag();
     if (!info) return; if (paths.some(path => destInvalid(path, dest))) { toast(t('目标位置无效')); return; } if (!await askMove(dest)) return; await copyOrMove('cut', dest, paths); return;
   }
-  event.preventDefault(); dragDepth = 0; $('drop-overlay').hidden = true;
-  if (!user || !user.upload) { toast(t('当前用户无上传权限')); return; } if (uploading) { toast(t('请等待当前上传完成')); return; }
+  event.preventDefault();
+  const info = dropDestination(event.target), destination = info ? info.dest : current;
+  dragDepth = 0; clearUploadDrop();
+  if (!Array.from(event.dataTransfer ? event.dataTransfer.types : []).includes('Files')) return;
+  if (!user || !user.upload) { toast(t('拒绝访问')); return; } if (uploading) { toast(t('请等待当前上传完成')); return; }
   const dropped = Array.from(event.dataTransfer.items || []).filter(item => item.kind === 'file').map(item => ({ entry: item.webkitGetAsEntry ? item.webkitGetAsEntry() : null, file: item.getAsFile() }));
-  try { const files = []; for (const item of dropped) { if (item.entry) files.push(...await walk(item.entry)); else if (item.file) files.push({ file: item.file, path: item.file.name }); } await upload(files); } catch (error) { toast(t('无法读取拖入的文件：') + error.message); }
+  try { const files = []; for (const item of dropped) { if (item.entry) files.push(...await walk(item.entry)); else if (item.file) files.push({ file: item.file, path: item.file.name }); } await upload(files, destination); } catch (error) { toast(t('无法读取拖入的文件：') + error.message); }
 });
 function startMoveDrag(event, row, file, key) {
   if (!user || !user.upload) { event.preventDefault(); return; }

@@ -37,6 +37,7 @@
     </LinearLayout>
 
     <View
+        android:id="@+id/client_divider"
         android:layout_width="match_parent"
         android:layout_height="1px"
         android:layout_gravity="bottom"

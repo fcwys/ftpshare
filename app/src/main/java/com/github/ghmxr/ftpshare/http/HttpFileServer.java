@@ -31,6 +31,9 @@ public final class HttpFileServer implements Closeable {
         String defaultView();
         default boolean thumbnailsEnabled() { return true; }
         default boolean documentPreviewEnabled() { return true; }
+        default long maxUploadBytes() { return 10_000_000_000L; }
+        default long usableSpace(File directory) { return directory.getUsableSpace(); }
+        default long noProgressTimeoutMillis() { return 60_000; }
         InputStream asset(String name) throws IOException;
         default String locations(String scope) { return "[]"; }
         default void saveLocations(String scope, String json) { }
@@ -43,9 +46,18 @@ public final class HttpFileServer implements Closeable {
     public final HttpTransferIdle transferIdle = new HttpTransferIdle();
     private final Config config;
     private final ServerSocket listener;
+    private final javax.net.ssl.SSLContext tls;
     private final Thread acceptThread;
     private final Object lifecycleLock = new Object();
     private final Set<Socket> clients = ConcurrentHashMap.newKeySet();
+    private final Map<Socket, Long> progress = new ConcurrentHashMap<>();
+    private final ScheduledExecutorService watchdog = Executors.newSingleThreadScheduledExecutor(r -> {
+        Thread thread = new Thread(r, "http-progress"); thread.setDaemon(true); return thread;
+    });
+    private final Semaphore transferSlots = new Semaphore(4);
+    private static final long DISK_RESERVE_BYTES = 64L * 1024 * 1024;
+    private final Object uploadLock = new Object();
+    private long reservedUploadBytes;
     private final Map<String, Session> sessions = new ConcurrentHashMap<>();
     private static final class Bundle {
         final String user, root, base;
@@ -83,6 +95,7 @@ public final class HttpFileServer implements Closeable {
     public HttpFileServer(int port, Config config, javax.net.ssl.SSLContext tls) throws IOException {
         validateNetworks(config.networks());
         this.config = config;
+        this.tls = tls;
         workers.allowCoreThreadTimeOut(true);
         ioWorkers.allowCoreThreadTimeOut(true);
         acceptThread = new Thread(this::accept, "http-accept");
@@ -90,6 +103,7 @@ public final class HttpFileServer implements Closeable {
         try {
             acceptThread.setDaemon(true);
             acceptThread.start();
+            watchdog.scheduleAtFixedRate(this::expireStalledConnections, 1, 1, TimeUnit.SECONDS);
         } catch (RuntimeException | Error e) {
             close();
             throw e;
@@ -100,14 +114,9 @@ public final class HttpFileServer implements Closeable {
         ServerSocket candidate = null;
         String phase = "create socket";
         try {
-            candidate = tls == null ? new ServerSocket() : tls.getServerSocketFactory().createServerSocket();
+            // Retain the TCP socket so timeout/stop can interrupt a blocked TLS write.
+            candidate = new ServerSocket();
             phase = "configure socket";
-            if (candidate instanceof javax.net.ssl.SSLServerSocket) {
-                javax.net.ssl.SSLServerSocket secure = (javax.net.ssl.SSLServerSocket) candidate;
-                List<String> protocols = new ArrayList<>();
-                for (String protocol : secure.getSupportedProtocols()) if (protocol.equals("TLSv1.2") || protocol.equals("TLSv1.3")) protocols.add(protocol);
-                secure.setEnabledProtocols(protocols.toArray(new String[0]));
-            }
             candidate.setReuseAddress(true);
             phase = "bind";
             candidate.bind(new InetSocketAddress(port));
@@ -132,6 +141,7 @@ public final class HttpFileServer implements Closeable {
                         socket.setSoTimeout(60_000);
                         socket.setTcpNoDelay(true);
                         clients.add(socket);
+                        progress.put(socket, System.nanoTime());
                         try {
                             workers.execute(() -> handle(socket));
                             dispatched = true;
@@ -140,6 +150,7 @@ public final class HttpFileServer implements Closeable {
                 } finally {
                     if (!dispatched) {
                         clients.remove(socket);
+                        progress.remove(socket);
                         socket.close();
                     }
                 }
@@ -154,6 +165,8 @@ public final class HttpFileServer implements Closeable {
                 for (Socket socket : clients) try { socket.close(); } catch (IOException ignored) { }
                 workers.shutdownNow();
                 ioWorkers.shutdownNow();
+                watchdog.shutdownNow();
+                progress.clear();
                 sessions.clear();
                 bundles.clear();
                 synchronized (cacheLock) { listCache.clear(); thumbnailCache.clear(); thumbnailCacheBytes = 0; }
@@ -168,6 +181,35 @@ public final class HttpFileServer implements Closeable {
                 catch (InterruptedException e) { interrupted = true; }
             }
             if (interrupted) Thread.currentThread().interrupt();
+        }
+    }
+    private void expireStalledConnections() {
+        long now = System.nanoTime();
+        long timeout = TimeUnit.MILLISECONDS.toNanos(Math.max(1, config.noProgressTimeoutMillis()));
+        progress.forEach((socket, last) -> {
+            if (now - last >= timeout) try { socket.close(); } catch (IOException ignored) { }
+        });
+    }
+    private void touch(Socket socket) { progress.computeIfPresent(socket, (key, previous) -> System.nanoTime()); }
+    private Socket secureConnection(Socket socket) throws IOException {
+        if (tls == null) return socket;
+        javax.net.ssl.SSLSocket secure = (javax.net.ssl.SSLSocket) tls.getSocketFactory().createSocket(
+                socket, socket.getInetAddress().getHostAddress(), socket.getPort(), true);
+        try {
+            secure.setUseClientMode(false);
+            List<String> protocols = new ArrayList<>();
+            for (String protocol : secure.getSupportedProtocols())
+                if (protocol.equals("TLSv1.2") || protocol.equals("TLSv1.3")) protocols.add(protocol);
+            secure.setEnabledProtocols(protocols.toArray(new String[0]));
+            return secure;
+        } catch (RuntimeException | Error e) { secure.close(); throw e; }
+    }
+    private void reserveUpload(File parent, long size) throws Failure {
+        synchronized (uploadLock) {
+            long available = config.usableSpace(parent) - DISK_RESERVE_BYTES;
+            if (available < reservedUploadBytes || size > available - reservedUploadBytes)
+                throw new Failure(507, "存储空间不足，需保留 64 MiB 可用空间");
+            reservedUploadBytes += size;
         }
     }
     public static void validateNetworks(String networks) {
@@ -201,7 +243,10 @@ public final class HttpFileServer implements Closeable {
         final int status;
         final String extra;
         Failure(int status, String message) { this(status, message, null); }
-        Failure(int status, String message, String extra) { super(message); this.status = status; this.extra = extra; }
+        Failure(int status, String message, String extra) {
+            super(status == 401 ? "Authentication failed" : status == 403 ? "Access denied" : message);
+            this.status = status; this.extra = status == 401 || status == 403 ? null : extra;
+        }
     }
     private static String line(InputStream in) throws IOException {
         ByteArrayOutputStream bytes = new ByteArrayOutputStream();
@@ -215,9 +260,20 @@ public final class HttpFileServer implements Closeable {
     private void handle(Socket socket) {
         boolean[] started = { false };
         boolean transferring = false;
-        try (Socket connection = socket) {
-            InputStream in = new BufferedInputStream(connection.getInputStream(), 64 * 1024);
-            OutputStream out = new BufferedOutputStream(connection.getOutputStream(), 64 * 1024);
+        try (Socket transport = socket; Socket connection = secureConnection(transport)) {
+            InputStream in = new BufferedInputStream(new FilterInputStream(connection.getInputStream()) {
+                @Override public int read() throws IOException { int n = super.read(); if (n >= 0) touch(socket); return n; }
+                @Override public int read(byte[] b, int off, int len) throws IOException {
+                    int n = in.read(b, off, len); if (n > 0) touch(socket); return n;
+                }
+            }, 64 * 1024);
+            OutputStream out = new BufferedOutputStream(new FilterOutputStream(connection.getOutputStream()) {
+                @Override public void write(int b) throws IOException { out.write(b); touch(socket); }
+                @Override public void write(byte[] b, int off, int len) throws IOException {
+                    // Small writes expose progress even when a later socket write blocks.
+                    while (len > 0) { int n = Math.min(len, 8192); out.write(b, off, n); touch(socket); off += n; len -= n; }
+                }
+            }, 64 * 1024);
             try {
                 if (!allowed(connection.getInetAddress())) throw new Failure(403, "此网段不允许访问");
                 String[] request = line(in).split(" ");
@@ -304,8 +360,9 @@ public final class HttpFileServer implements Closeable {
                     Session session = sessions.get(token);
                     User user = session == null ? config.anonymous() : session.user;
                     if (user == null) throw new Failure(401, "请登录后访问");
-                    if (((path.equals("/api/download") || path.equals("/api/media") || path.equals("/api/document")) && !post) || (path.equals("/api/bundle") && !post) || uploadRequest) {
-                        transferIdle.begin(); transferring = true;
+                    if (((path.equals("/api/download") || path.equals("/api/media") || path.equals("/api/document") || path.equals("/api/file")) && !post && !method.equals("HEAD")) || (path.equals("/api/bundle") && !post) || uploadRequest) {
+                        if (!transferSlots.tryAcquire()) throw new Failure(503, "传输繁忙，请稍后重试");
+                        transferring = true; transferIdle.begin();
                     }
                     File root = user.root.getCanonicalFile();
                     if (!root.isDirectory()) throw new Failure(404, "共享目录不存在");
@@ -439,13 +496,37 @@ public final class HttpFileServer implements Closeable {
                     } else if (uploadRequest) {
                         if (!user.upload) throw new Failure(403, "当前用户无上传权限");
                         long size = length(headers);
+                        long limit = config.maxUploadBytes();
+                        if (limit > 0 && size > limit) throw new Failure(413, "超过单文件上传限制");
                         File parent = file.getParentFile();
                         if (file.equals(root)) throw new Failure(400, "上传路径无效");
                         if (!parent.isDirectory() && !parent.mkdirs()) throw new Failure(403, "无法创建目录");
-                        File temp = File.createTempFile(".ftpshare-upload-", ".tmp", parent);
+                        reserveUpload(parent, size);
+                        File temp = null;
+                        final long[] reservation = { size };
                         try {
+                            temp = File.createTempFile(".ftpshare-upload-", ".tmp", parent);
+                            final File uploadTemp = temp;
                             runIo(() -> {
-                                try (OutputStream data = new BufferedOutputStream(new FileOutputStream(temp), 64 * 1024)) { copy(in, data, size); }
+                                boolean complete = false;
+                                try (OutputStream data = new FileOutputStream(uploadTemp)) {
+                                    byte[] buffer = transferBuffer.get();
+                                    long remaining = size;
+                                    while (remaining > 0) {
+                                        if (Thread.currentThread().isInterrupted()) throw new InterruptedIOException();
+                                        int n = in.read(buffer, 0, (int) Math.min(buffer.length, remaining));
+                                        if (n < 0) throw new EOFException();
+                                        synchronized (uploadLock) {
+                                            if (reservation[0] == 0) throw new InterruptedIOException();
+                                            if (config.usableSpace(parent) - DISK_RESERVE_BYTES < n)
+                                                throw new Failure(507, "存储空间不足，上传已停止");
+                                            data.write(buffer, 0, n);
+                                            reservedUploadBytes -= n; reservation[0] -= n;
+                                        }
+                                        remaining -= n;
+                                    }
+                                    complete = true;
+                                } finally { if (!complete) uploadTemp.delete(); }
                                 return null;
                             });
                             synchronized (fsLock) {
@@ -476,7 +557,10 @@ public final class HttpFileServer implements Closeable {
                                 }
                                 if (backup != null) backup.delete();
                             }
-                        } finally { temp.delete(); }
+                        } finally {
+                            if (temp != null) temp.delete();
+                            synchronized (uploadLock) { reservedUploadBytes -= reservation[0]; reservation[0] = 0; }
+                        }
                         invalidateListCache();
                         respond(out, started, 200, "{}", "");
                     } else if (path.equals("/api/mkdir") && post) {
@@ -665,7 +749,10 @@ public final class HttpFileServer implements Closeable {
                 if (!started[0]) respond(out, started, 400, "{\"error\":\"请求或文件操作失败\"}", "");
             }
             out.flush();
-        } catch (IOException ignored) { } finally { if (transferring) transferIdle.end(); clients.remove(socket); }
+        } catch (IOException ignored) { } finally {
+            if (transferring) { transferIdle.end(); transferSlots.release(); }
+            clients.remove(socket); progress.remove(socket);
+        }
     }
     private boolean validHost(String host, InetAddress local, boolean loopback) {
         try {
@@ -673,7 +760,7 @@ public final class HttpFileServer implements Closeable {
             String address = authority.getHost();
             if (address == null || authority.getUserInfo() != null || authority.getRawQuery() != null
                     || authority.getRawFragment() != null || !authority.getRawPath().isEmpty()) return false;
-            int requestedPort = authority.getPort() < 0 ? (listener instanceof javax.net.ssl.SSLServerSocket ? 443 : 80) : authority.getPort();
+            int requestedPort = authority.getPort() < 0 ? (tls != null ? 443 : 80) : authority.getPort();
             if (requestedPort != port()) return false;
             if (loopback && address.equals("localhost")) return true;
             if (address.startsWith("[") && address.endsWith("]")) address = address.substring(1, address.length() - 1);
@@ -826,7 +913,7 @@ public final class HttpFileServer implements Closeable {
     }
     private static void head(OutputStream out, boolean[] started, int status, String type, long length, String extra) throws IOException {
         started[0] = true;
-        String headers = "HTTP/1.1 " + status + " " + (status == 200 ? "OK" : status == 206 ? "Partial Content" : status == 304 ? "Not Modified" : status == 416 ? "Range Not Satisfiable" : "Error") + "\r\nContent-Type: " + type
+        String headers = "HTTP/1.1 " + status + " " + (status == 200 ? "OK" : status == 206 ? "Partial Content" : status == 304 ? "Not Modified" : status == 401 ? "Unauthorized" : status == 403 ? "Forbidden" : status == 416 ? "Range Not Satisfiable" : "Error") + "\r\nContent-Type: " + type
                 + "\r\nConnection: close\r\n" + (extra.contains("Cache-Control:") ? "" : "Cache-Control: no-store\r\n") + "X-Content-Type-Options: nosniff\r\n"
                 + (extra.contains("Content-Security-Policy:") ? "" : "Content-Security-Policy: default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'\r\n")
                 + (length >= 0 ? "Content-Length: " + length + "\r\n" : "") + extra + "\r\n";

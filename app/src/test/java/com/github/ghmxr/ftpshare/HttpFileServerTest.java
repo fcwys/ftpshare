@@ -22,6 +22,8 @@ public class HttpFileServerTest {
     private final java.util.concurrent.atomic.AtomicInteger loginChecks = new java.util.concurrent.atomic.AtomicInteger();
     private String loginName = "alice", loginPassword = "secret";
     private String networks = "";
+    private volatile long uploadLimit = 10_000_000_000L, progressTimeout = 60_000;
+    private volatile java.util.function.ToLongFunction<File> usableSpace = File::getUsableSpace;
     private final Map<String, String> locationStore = new ConcurrentHashMap<>();
     @Before public void start() throws Exception {
         root = temporary.newFolder("share");
@@ -43,6 +45,9 @@ public class HttpFileServerTest {
             public String defaultView() { return "list"; }
             public boolean thumbnailsEnabled() { return thumbnails; }
             public boolean documentPreviewEnabled() { return documentPreview; }
+            public long maxUploadBytes() { return uploadLimit; }
+            public long usableSpace(File directory) { return usableSpace.applyAsLong(directory); }
+            public long noProgressTimeoutMillis() { return progressTimeout; }
             public InputStream asset(String name) throws IOException {
                 return realAssets ? new FileInputStream(new File("src/main/assets/http", name)) : new ByteArrayInputStream("page".getBytes(StandardCharsets.UTF_8));
             }
@@ -51,6 +56,173 @@ public class HttpFileServerTest {
         };
     }
     @After public void stop() { if (server != null) server.close(); }
+    private void assertAccessError(Response response, int status) {
+        assertEquals(status, response.status());
+        assertEquals(status == 401 ? "{\"error\":\"Authentication failed\"}" : "{\"error\":\"Access denied\"}", response.text());
+        assertTrue(response.header.startsWith(status == 401 ? "HTTP/1.1 401 Unauthorized\r\n" : "HTTP/1.1 403 Forbidden\r\n"));
+    }
+    @Test public void accessErrorsHideDenialReasonsAcrossPrivateAndPublicRoutes() throws Exception {
+        networks = "192.0.2.0/24";
+        assertAccessError(request("GET", "/api/list", "", ""), 403);
+        networks = "";
+        assertAccessError(request("POST", "/api/login", loginForm("alice", "secret"), ""), 403);
+        assertAccessError(post("/api/upload?path=private", "data"), 403);
+        documentPreview = false;
+        assertAccessError(request("GET", "/preview.html", "", ""), 403);
+        assertAccessError(request("GET", "/api/document?path=private", "", ""), 403);
+        thumbnails = false;
+        assertAccessError(request("GET", "/api/thumbnail?path=private", "", ""), 403);
+        zip = false; new File(root, "folder").mkdir();
+        assertAccessError(request("GET", "/api/download?path=folder", "", ""), 403);
+        anonymous = false;
+        assertAccessError(request("GET", "/api/list", "", ""), 401);
+        assertAccessError(post("/api/login", loginForm("alice", "wrong")), 401);
+    }
+    private Socket pendingUpload(String path, long size) throws Exception {
+        Socket socket = new Socket("127.0.0.1", server.port()); socket.setSoTimeout(8000);
+        socket.getOutputStream().write(("POST /api/upload?path=" + path + " HTTP/1.1\r\nHost: 127.0.0.1:"
+                + server.port() + "\r\nX-FTPShare: 1\r\nContent-Length: " + size + "\r\n\r\n").getBytes(StandardCharsets.US_ASCII));
+        socket.getOutputStream().flush(); return socket;
+    }
+    private String responseText(Socket socket) throws Exception {
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        byte[] buffer = new byte[1024]; int n;
+        while ((n = socket.getInputStream().read(buffer)) != -1) bytes.write(buffer, 0, n);
+        return bytes.toString("UTF-8");
+    }
+    private void awaitNoUploads() throws Exception {
+        long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(5);
+        do {
+            if (Arrays.stream(root.listFiles()).noneMatch(f -> f.getName().startsWith(".ftpshare-upload-"))) return;
+            Thread.sleep(20);
+        } while (System.nanoTime() < deadline);
+        fail("Upload temporary files were not cleaned up");
+    }
+    @Test(timeout = 15000) public void uploadLimitRejectsBeforeBodyAndAllowsExactLimitAndUnlimited() throws Exception {
+        upload = true; uploadLimit = 3;
+        try (Socket socket = pendingUpload("nested/large", 4)) {
+            assertTrue(responseText(socket).startsWith("HTTP/1.1 413 "));
+        }
+        assertFalse(new File(root, "nested").exists());
+        assertEquals(200, post("/api/upload?path=exact", "abc").status());
+        uploadLimit = 0;
+        assertEquals(200, post("/api/upload?path=unlimited", "abcd").status());
+        awaitNoUploads();
+    }
+    @Test(timeout = 15000) public void diskSpaceIsCheckedBeforeAndDuringUploadWithoutReplacingOriginal() throws Exception {
+        upload = true;
+        File target = new File(root, "original"); Files.write(target.toPath(), new byte[]{42});
+        long reserve = 64L * 1024 * 1024;
+        usableSpace = f -> reserve + 2;
+        try (Socket socket = pendingUpload("new", 3)) { assertTrue(responseText(socket).startsWith("HTTP/1.1 507 ")); }
+        java.util.concurrent.atomic.AtomicInteger checks = new java.util.concurrent.atomic.AtomicInteger();
+        usableSpace = f -> checks.getAndIncrement() == 0 ? reserve + 100 : reserve;
+        assertEquals(507, post("/api/upload?path=original&conflict=replace", "abc").status());
+        assertArrayEquals(new byte[]{42}, Files.readAllBytes(target.toPath()));
+        awaitNoUploads();
+        usableSpace = f -> reserve + 3;
+        assertEquals(200, post("/api/upload?path=retry", "abc").status());
+    }
+    @Test(timeout = 15000) public void incompleteUploadPreservesOriginalAndCleansTemporaryFile() throws Exception {
+        upload = true;
+        Files.write(new File(root, "original").toPath(), new byte[]{42});
+        try (Socket socket = pendingUpload("original&conflict=replace", 100)) {
+            socket.getOutputStream().write(new byte[]{1, 2}); socket.shutdownOutput(); responseText(socket);
+        }
+        awaitNoUploads();
+        assertArrayEquals(new byte[]{42}, Files.readAllBytes(new File(root, "original").toPath()));
+    }
+    @Test(timeout = 15000) public void concurrentUploadsReserveSpaceAndReleaseItAfterDisconnect() throws Exception {
+        upload = true; usableSpace = f -> 64L * 1024 * 1024 + 150;
+        try (Socket first = pendingUpload("first", 100)) {
+            long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(3);
+            while (root.listFiles().length == 0 && System.nanoTime() < deadline) Thread.sleep(20);
+            assertTrue(root.listFiles().length > 0);
+            try (Socket second = pendingUpload("second", 100)) {
+                assertTrue(responseText(second).startsWith("HTTP/1.1 507 "));
+            }
+            first.shutdownOutput(); responseText(first);
+        }
+        awaitNoUploads();
+        assertEquals(200, request("POST", "/api/upload?path=retry", new byte[100], "X-FTPShare: 1\r\n").status());
+    }
+    @Test(timeout = 20000) public void stalledUploadsKeepBrowsingAvailableAndTimeoutReleasesCapacity() throws Exception {
+        upload = true; progressTimeout = 2500;
+        Files.write(new File(root, "small.txt").toPath(), new byte[]{1});
+        Socket[] sockets = new Socket[4];
+        try {
+            for (int i = 0; i < sockets.length; i++) sockets[i] = pendingUpload("pending" + i, 100);
+            long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(2);
+            int status;
+            do {
+                status = request("GET", "/api/file?path=small.txt", "", "").status();
+                if (status == 503) break;
+                Thread.sleep(20);
+            } while (System.nanoTime() < deadline);
+            assertEquals(503, status);
+            assertEquals(200, request("GET", "/api/list", "", "").status());
+            for (Socket socket : sockets) responseText(socket);
+            awaitNoUploads();
+            assertEquals(200, post("/api/upload?path=recovered", "ok").status());
+            for (int i = 0; i < sockets.length; i++) assertFalse(new File(root, "pending" + i).exists());
+        } finally { for (Socket socket : sockets) if (socket != null) socket.close(); }
+    }
+    @Test(timeout = 15000) public void slowUploadWithContinuedProgressRemainsAvailable() throws Exception {
+        upload = true; progressTimeout = 1200;
+        try (Socket socket = pendingUpload("slow", 7)) {
+            for (int i = 0; i < 7; i++) { socket.getOutputStream().write('x'); socket.getOutputStream().flush(); Thread.sleep(500); }
+            assertTrue(responseText(socket).startsWith("HTTP/1.1 200 "));
+        }
+        assertEquals(7, new File(root, "slow").length());
+    }
+    @Test(timeout = 20000) public void stalledDownloadsTimeoutWithoutBlockingBrowsing() throws Exception {
+        progressTimeout = 2500;
+        try (RandomAccessFile file = new RandomAccessFile(new File(root, "large.bin"), "rw")) { file.setLength(32L * 1024 * 1024); }
+        Files.write(new File(root, "small.txt").toPath(), new byte[]{1});
+        Socket[] sockets = new Socket[4];
+        try {
+            for (int i = 0; i < sockets.length; i++) {
+                Socket socket = clientTls == null ? new Socket() : clientTls.getSocketFactory().createSocket(); sockets[i] = socket;
+                socket.setReceiveBufferSize(1024); socket.connect(new InetSocketAddress("127.0.0.1", server.port()));
+                socket.getOutputStream().write(("GET /api/download?path=large.bin HTTP/1.1\r\nHost: 127.0.0.1:" + server.port() + "\r\n\r\n").getBytes(StandardCharsets.US_ASCII));
+                socket.getOutputStream().flush();
+            }
+            long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(2);
+            int status;
+            do {
+                status = request("GET", "/api/file?path=small.txt", "", "").status();
+                if (status == 503) break;
+                Thread.sleep(20);
+            } while (System.nanoTime() < deadline);
+            assertEquals(503, status);
+            assertEquals(200, request("GET", "/api/list", "", "").status());
+            deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(8);
+            do {
+                status = request("GET", "/api/file?path=small.txt", "", "").status();
+                if (status == 200) break;
+                Thread.sleep(50);
+            } while (System.nanoTime() < deadline);
+            assertEquals("Stalled writers must release transfer capacity", 200, status);
+        } finally { for (Socket socket : sockets) if (socket != null) socket.close(); }
+    }
+    @Test(timeout = 15000) public void stopDuringUploadCleansTemporaryFilesAndAllowsRestart() throws Exception {
+        upload = true;
+        try (Socket socket = pendingUpload("interrupted", 100)) {
+            socket.getOutputStream().write(1); socket.getOutputStream().flush();
+            long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(3);
+            while (root.listFiles().length == 0 && System.nanoTime() < deadline) Thread.sleep(20);
+            assertTrue(root.listFiles().length > 0);
+            server.close(); awaitNoUploads();
+        }
+        startServer(null);
+        usableSpace = f -> 64L * 1024 * 1024 + 3;
+        assertEquals(200, post("/api/upload?path=after-stop", "abc").status());
+        assertFalse(new File(root, "interrupted").exists());
+    }
+    @Test(timeout = 20000) public void stalledHttpsDownloadsAlsoReleaseCapacity() throws Exception {
+        switchToHttps();
+        stalledDownloadsTimeoutWithoutBlockingBrowsing();
+    }
     @Test public void documentPreviewUsesAuthenticatedRootAndSupportsRange() throws Exception {
         Files.write(new File(root, "report.docx").toPath(), "document".getBytes(StandardCharsets.UTF_8));
         assertTrue(request("GET", "/api/list", "", "").text().contains("\"documentPreview\":true"));
@@ -213,8 +385,7 @@ public class HttpFileServerTest {
         }
     }
     private javax.net.ssl.SSLContext clientTls;
-    @Test public void protocolSwitchRotatesSessionsWithSeparateCookieNames() throws Exception {
-        anonymous = false;
+    private void switchToHttps() throws Exception {
         java.security.KeyStore identity = java.security.KeyStore.getInstance("PKCS12");
         try (InputStream input = getClass().getResourceAsStream("/http-test.p12")) {
             assertNotNull(input); identity.load(input, "testpass".toCharArray());
@@ -230,6 +401,11 @@ public class HttpFileServerTest {
         }}, new java.security.SecureRandom());
         int port = server.port();
         server.close(); startServer(port, tls);
+    }
+    @Test public void protocolSwitchRotatesSessionsWithSeparateCookieNames() throws Exception {
+        anonymous = false;
+        switchToHttps();
+        int port = server.port();
         Response secureLogin = post("/api/login", loginForm("alice", "secret"));
         assertEquals(200, secureLogin.status());
         String secureCookie = secureLogin.header.split("Set-Cookie: ")[1].split(";")[0];

@@ -1,4 +1,9 @@
 <resources>
+    <string name="http_upload_limit">Single file upload limit</string>
+    <string name="http_upload_limit_summary">Maximum upload size per file, currently %1$s</string>
+    <string name="http_upload_limit_hint">Unit GB, default 10GB, 0 means unlimited.</string>
+    <string name="http_upload_limit_invalid">Enter a non-negative number with up to 3 decimal places (GB)</string>
+    <string name="http_upload_unlimited">Unlimited</string>
     <string name="http_document_preview">Enable online document preview</string>
     <string name="http_document_preview_summary">Preview supported documents in the browser</string>
     <string name="title_home">FTP service</string>

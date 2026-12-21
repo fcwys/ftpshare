@@ -23,6 +23,12 @@ public final class HttpSettings implements HttpFileServer.Config {
     public String scheme() { return https() ? "https" : "http"; }
     @Override public boolean thumbnailsEnabled() { return prefs.getBoolean("thumbnails", true); }
     @Override public boolean documentPreviewEnabled() { return prefs.getBoolean("document_preview", true); }
+    @Override public long maxUploadBytes() {
+        if (prefs.contains("upload_limit_bytes")) return prefs.getLong("upload_limit_bytes", 10_000_000_000L);
+        // Preserve explicitly saved limits from the previous MiB setting.
+        if (prefs.contains("upload_limit_mib")) return prefs.getLong("upload_limit_mib", 0) * 1024L * 1024;
+        return 10_000_000_000L;
+    }
     public javax.net.ssl.SSLContext tlsContext() throws Exception {
         if (!https()) return null;
         String certificate = prefs.getString("tls_certificate", ""), key = prefs.getString("tls_key", "");

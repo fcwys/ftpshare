@@ -32,6 +32,7 @@ public final class HttpFragment extends Fragment {
     }
     private ScrollView createSettingsView() {
         ScrollView scroll = new ScrollView(requireContext());
+        scroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
         content = column(); scroll.addView(content);
         toggle = new SwitchCompat(requireContext());
         status = row(content, getString(R.string.http_service_enable), "", toggle, this::toggleService);
@@ -45,6 +46,13 @@ public final class HttpFragment extends Fragment {
                         .setSingleChoiceItems(new String[]{getString(R.string.http_view_list), getString(R.string.http_view_grid)}, settings.defaultView().equals("grid") ? 1 : 0, (dialog, which) -> {
                             stopForChange(); settings.prefs.edit().putString("view", which == 1 ? "grid" : "list").apply(); dialog.dismiss(); rebuild();
                         }).setNegativeButton(R.string.dialog_button_cancel, null).show());
+        long uploadBytes = settings.maxUploadBytes();
+        java.text.NumberFormat sizeFormat = java.text.NumberFormat.getNumberInstance(java.util.Locale.getDefault());
+        sizeFormat.setMaximumFractionDigits(2);
+        String uploadSize = uploadBytes == 0 ? getString(R.string.http_upload_unlimited)
+                : sizeFormat.format(uploadBytes / (uploadBytes >= 1_000_000_000L ? 1_000_000_000d : 1_000_000d))
+                + (uploadBytes >= 1_000_000_000L ? "GB" : "MB");
+        row(content, getString(R.string.http_upload_limit), getString(R.string.http_upload_limit_summary, uploadSize), null, this::editUploadLimit);
         settingCheck(getString(R.string.http_document_preview), getString(R.string.http_document_preview_summary), "document_preview", true);
         settingCheck(getString(R.string.http_thumbnails), getString(R.string.http_thumbnails_summary), "thumbnails", true);
         settingCheck(getString(R.string.http_zip_download), getString(R.string.http_zip_summary), "zip", true);
@@ -109,6 +117,34 @@ public final class HttpFragment extends Fragment {
                 stopForChange(); editor.apply(); dialog.dismiss(); rebuild();
             } catch (Exception e) { toast(number ? getString(R.string.http_port_invalid) : getString(R.string.http_network_invalid)); }
         })); dialog.show();
+    }
+    private void editUploadLimit() {
+        View box = LayoutInflater.from(requireContext()).inflate(R.layout.layout_allowed_networks, null);
+        ((TextView) ((LinearLayout) box).getChildAt(0)).setText(R.string.http_upload_limit_hint);
+        EditText input = box.findViewById(R.id.dialog_edittext);
+        input.setSingleLine(true); input.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
+        input.setHint("GB");
+        input.setText(java.math.BigDecimal.valueOf(settings.maxUploadBytes(), 9)
+                .setScale(3, java.math.RoundingMode.CEILING).stripTrailingZeros().toPlainString());
+        input.setFilters(new android.text.InputFilter[]{(source, start, end, dest, dstart, dend) -> {
+            String next = dest.subSequence(0, dstart).toString() + source.subSequence(start, end)
+                    + dest.subSequence(dend, dest.length());
+            return next.matches("\\d*(\\.\\d{0,3})?") ? null : "";
+        }});
+        AlertDialog dialog = new AlertDialog.Builder(requireContext()).setTitle(R.string.http_upload_limit)
+                .setView(box)
+                .setPositiveButton(R.string.dialog_button_confirm, null)
+                .setNegativeButton(R.string.dialog_button_cancel, null).create();
+        dialog.setOnShowListener(d -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            try {
+                java.math.BigDecimal value = new java.math.BigDecimal(input.getText().toString().trim());
+                if (value.signum() < 0 || value.scale() > 3) throw new IllegalArgumentException();
+                long bytes = value.movePointRight(9).longValueExact();
+                stopForChange(); settings.prefs.edit().putLong("upload_limit_bytes", bytes).remove("upload_limit_mib").apply();
+                dialog.dismiss(); rebuild();
+            } catch (IllegalArgumentException | ArithmeticException e) { input.setError(getString(R.string.http_upload_limit_invalid)); }
+        }));
+        dialog.show();
     }
     private void settingCheck(String title, String subtitle, String key, boolean fallback) {
         CheckBox check = new CheckBox(requireContext()); check.setChecked(settings.prefs.getBoolean(key, fallback));

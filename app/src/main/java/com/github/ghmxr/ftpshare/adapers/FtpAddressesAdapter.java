@@ -41,6 +41,7 @@ public class FtpAddressesAdapter extends RecyclerView.Adapter<FtpAddressesAdapte
 
     @Override
     public void onBindViewHolder(@NonNull final ViewHolder viewHolder, int i) {
+        viewHolder.itemView.findViewById(R.id.address_divider).setVisibility(i < getItemCount() - 1 ? View.VISIBLE : View.GONE);
         viewHolder.tv.getPaint().setFlags(Paint.UNDERLINE_TEXT_FLAG);
         viewHolder.tv.setText(ftpAddresses.get(viewHolder.getAdapterPosition()));
         viewHolder.itemView.setOnClickListener(new View.OnClickListener() {
