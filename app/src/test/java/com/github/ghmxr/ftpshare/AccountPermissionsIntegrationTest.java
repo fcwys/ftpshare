@@ -47,6 +47,17 @@ public class AccountPermissionsIntegrationTest {
                 assertArrayEquals((mask & 1) != 0 ? original : new byte[0], downloaded.toByteArray());
                 assertEquals((mask & 2) != 0, client.storeFile("upload.txt", new ByteArrayInputStream(original)));
                 assertEquals((mask & 2) != 0, new File(root, "upload.txt").exists());
+                // Clients preserving timestamps send MFMT after STOR and treat a refusal as a failed upload.
+                long previousModified = new File(root, "read.txt").lastModified();
+                assertEquals((mask & AccountPermissions.UPLOAD) != 0 ? 213 : 550,
+                        client.sendCommand("MFMT", "20260101000000 read.txt"));
+                assertEquals((mask & AccountPermissions.UPLOAD) != 0
+                                ? java.time.Instant.parse("2026-01-01T00:00:00Z").toEpochMilli() : previousModified,
+                        new File(root, "read.txt").lastModified());
+                if ((mask & AccountPermissions.UPLOAD) != 0) {
+                    assertTrue(client.setModificationTime("upload.txt", "20260101000000"));
+                    assertArrayEquals(original, Files.readAllBytes(new File(root, "upload.txt").toPath()));
+                }
                 assertEquals((mask & 2) != 0, client.appendFile("append.txt", new ByteArrayInputStream(original)));
                 assertEquals((mask & 2) != 0, client.storeUniqueFile(new ByteArrayInputStream(original)));
                 assertEquals((mask & 4) != 0, client.deleteFile("delete.txt"));
@@ -57,7 +68,7 @@ public class AccountPermissionsIntegrationTest {
                 assertEquals((mask & 16) != 0, client.makeDirectory("new-dir"));
                 assertEquals((mask & 16) != 0, new File(root, "new-dir").exists());
                 assertEquals(550, client.sendCommand("SITE", "CHMOD 777 read.txt"));
-                assertEquals(550, client.sendCommand("MFMT", "20260101000000 read.txt"));
+                assertEquals(550, client.sendCommand("MFF", "Modify=20260101000000; read.txt"));
                 if ((mask & 8) == 0) assertEquals(550, client.sendCommand("RNTO", "unexpected.txt"));
                 if ((mask & 16) == 0) assertEquals(550, client.sendCommand("XMKD", "unexpected-dir"));
                 if ((mask & 4) == 0) assertEquals(550, client.sendCommand("XRMD", "remove-dir"));

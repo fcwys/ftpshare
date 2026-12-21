@@ -588,7 +588,7 @@ body.disconnected main{height:calc(100vh - 36px);margin-top:36px}
 
 /* Keep pointer feedback separate from disabled controls and touch activation. */
 @media (hover:hover) and (pointer:fine){
-  :is(.sidebar-toolbar button,.heading>button,.tools button,.popover button,.preview-left button,.preview-actions button,.preview-zoom button,.dialog-close,.settings-value,#breadcrumbs button,#cancel-upload,#search-clear,.shortcuts-head button):hover:not(:disabled){color:var(--blue)}
+  :is(.sidebar-toolbar button,.heading>button,.tools button,.popover button,.preview-left button,.preview-actions button,.preview-zoom button,.dialog-close,.settings-value,#breadcrumbs button,#cancel-upload,#search-clear,.shortcuts-head button):hover:not(:disabled):not(.danger):not(.danger-button){color:var(--blue)}
   .popover button.danger:hover:not(:disabled){color:var(--danger);background:color-mix(in srgb,var(--danger) 12%,transparent)}
   :is(#preview-prev,#preview-next):hover:not(:disabled){background:var(--blue);color:#fff}
   #preview-strip button:hover:not(:disabled){box-shadow:inset 0 0 0 2px var(--blue)}
