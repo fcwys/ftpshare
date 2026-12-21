@@ -265,7 +265,8 @@ public class HttpFileServerTest {
         assertEquals(7, new File(root, "slow").length());
     }
     @Test(timeout = 20000) public void stalledDownloadsTimeoutWithoutBlockingBrowsing() throws Exception {
-        progressTimeout = 2500;
+        // Keep early downloads alive while the remaining connections are being established.
+        progressTimeout = 60_000;
         try (RandomAccessFile file = new RandomAccessFile(new File(root, "large.bin"), "rw")) { file.setLength(32L * 1024 * 1024); }
         Files.write(new File(root, "small.txt").toPath(), new byte[]{1});
         Socket[] sockets = new Socket[4];
@@ -273,19 +274,29 @@ public class HttpFileServerTest {
             for (int i = 0; i < sockets.length; i++) {
                 Socket socket = clientTls == null ? new Socket() : clientTls.getSocketFactory().createSocket(); sockets[i] = socket;
                 socket.setReceiveBufferSize(1024); socket.connect(new InetSocketAddress("127.0.0.1", server.port()));
+                socket.setSoTimeout(5000);
                 socket.getOutputStream().write(("GET /api/download?path=large.bin HTTP/1.1\r\nHost: 127.0.0.1:" + server.port() + "\r\n\r\n").getBytes(StandardCharsets.US_ASCII));
                 socket.getOutputStream().flush();
+                // Wait for admission before probing capacity; otherwise the probe can take
+                // the fourth slot and cause the final download itself to receive 503.
+                ByteArrayOutputStream header = new ByteArrayOutputStream();
+                int matched = 0;
+                byte[] terminator = {'\r', '\n', '\r', '\n'};
+                while (matched < terminator.length && header.size() < 8192) {
+                    int next = socket.getInputStream().read();
+                    assertTrue("Download closed before sending its response header", next >= 0);
+                    header.write(next);
+                    matched = next == terminator[matched] ? matched + 1 : next == '\r' ? 1 : 0;
+                }
+                assertEquals("Download response header is incomplete", terminator.length, matched);
+                assertTrue("Download " + i + " must acquire a transfer slot: " + header.toString("US-ASCII"),
+                        header.toString("US-ASCII").startsWith("HTTP/1.1 200 "));
             }
-            long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(2);
-            int status;
-            do {
-                status = request("GET", "/api/file?path=small.txt", "", "").status();
-                if (status == 503) break;
-                Thread.sleep(20);
-            } while (System.nanoTime() < deadline);
-            assertEquals(503, status);
+            assertEquals(503, request("GET", "/api/file?path=small.txt", "", "").status());
             assertEquals(200, request("GET", "/api/list", "", "").status());
-            deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(8);
+            progressTimeout = 2500;
+            long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(8);
+            int status;
             do {
                 status = request("GET", "/api/file?path=small.txt", "", "").status();
                 if (status == 200) break;
