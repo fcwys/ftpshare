@@ -158,7 +158,9 @@ public class HttpFileServerTest {
         assertAccessError(request("GET", "/preview.html", "", ""), 403);
         assertAccessError(request("GET", "/api/document?path=private", "", ""), 403);
         thumbnails = false;
+        permissions = 0;
         assertAccessError(request("GET", "/api/thumbnail?path=private", "", ""), 403);
+        permissions = -1;
         zip = false; new File(root, "folder").mkdir();
         assertAccessError(request("GET", "/api/download?path=folder", "", ""), 403);
         anonymous = false;
@@ -603,11 +605,17 @@ public class HttpFileServerTest {
         try(GZIPInputStream input = new GZIPInputStream(new ByteArrayInputStream(gzip.body))) { assertEquals('p',input.read()); assertEquals('a',input.read()); }
         assertTrue(request("GET","/api/list","","").header.contains("Cache-Control: no-store"));
     }
-    @Test public void thumbnailsCanBeDisabledBeforeAnyDecoderRuns() throws Exception {
+    @Test public void disablingListThumbnailsKeepsViewerThumbnailsAvailableAndProtected() throws Exception {
         thumbnails = false;
         Files.write(new File(root,"photo.jpg").toPath(),new byte[]{1,2,3});
         assertTrue(request("GET","/api/list","","").text().contains("\"thumbnails\":false"));
-        assertEquals(403,request("GET","/api/thumbnail?path=photo.jpg","","").status());
+        Response preview = request("GET", "/api/thumbnail?path=photo.jpg", "", "");
+        // Invalid JPEG reaches the decoder instead of being rejected by the list preference.
+        assertTrue("status " + preview.status(), preview.status() == 415 || preview.status() == 500);
+        permissions = 0;
+        assertAccessError(request("GET", "/api/thumbnail?path=photo.jpg", "", ""), 403);
+        anonymous = false;
+        assertAccessError(request("GET", "/api/thumbnail?path=photo.jpg", "", ""), 401);
     }
     @Test public void downloadRangesUseLongOffsetsAndIfRange() throws Exception {
         File big = new File(root,"big.bin"); long size = 3L*1024*1024*1024+5;

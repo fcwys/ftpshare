@@ -247,7 +247,7 @@
     <string name="http_view_list">列表</string>
     <string name="http_view_grid">图标</string>
     <string name="http_thumbnails">启用媒体文件缩略图</string>
-    <string name="http_thumbnails_summary">文件列表展示媒体文件缩略图，可能影响性能</string>
+    <string name="http_thumbnails_summary">文件列表展示媒体文件缩略图，可能影响性能。媒体查看页始终显示缩略图</string>
     <string name="http_https">使用HTTPS</string>
     <string name="http_https_on">已开启，加密传输</string>
     <string name="http_https_off">未开启</string>

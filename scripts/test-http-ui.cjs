@@ -6,6 +6,39 @@ const fs = require('node:fs');
 const path = require('node:path');
 const source = fs.readFileSync(path.join(__dirname, '../app/src/main/assets/http/app.js'), 'utf8').replace(/\r\n/g, '\n');
 
+test('media viewer queues image and video thumbnails when list thumbnails are disabled', () => {
+  const node = tagName => ({
+    tagName, dataset: {}, style: {}, children: [], isConnected: true,
+    append(...items) { for (const item of items) this.children.push(...(item.tagName === 'fragment' ? item.children : [item])); },
+    replaceChildren() { this.children = []; }, setAttribute() {}
+  });
+  for (const enabled of [false, true]) {
+    const strip = node('div');
+    const context = vm.createContext({
+      user: { thumbnails: enabled }, window: {}, scope: 'test', filmstripSizes: new Map(), filmstripCurrent: null,
+      previewItems: [{ name: 'photo.jpg' }, { name: 'clip.mp4' }], previewAspects: new WeakMap(),
+      document: { createElement: node, createDocumentFragment: () => node('fragment') },
+      $: () => strip, requestAnimationFrame() {}, fullPath: file => file.name,
+      extensionOf: file => file.toUpperCase().split('.').pop(),
+      mediaKind: file => file.name.endsWith('.mp4') ? 'video' : 'image'
+    });
+    vm.runInContext(source.slice(source.indexOf('function thumbnailUrl('), source.indexOf('function entryDownloadUrl(')), context);
+    vm.runInContext(source.slice(source.indexOf('function renderFilmstrip('), source.indexOf('function downloadPreview(')), context);
+    vm.runInContext('renderFilmstrip()', context);
+    assert.equal(strip.children.length, 2);
+    for (const [index, button] of strip.children.entries()) {
+      const image = button.children[0];
+      assert.equal(image.tagName, 'img');
+      const url = new URL(image.dataset.thumbnail, 'http://localhost');
+      assert.equal(url.pathname, '/api/thumbnail');
+      assert.equal(url.searchParams.get('path'), index === 0 ? 'photo.jpg' : 'clip.mp4');
+      assert.equal(url.searchParams.get('size'), '160');
+      assert.equal(image._queued, true);
+    }
+    assert.equal(strip.children[1].children[1].className, 'strip-badge');
+  }
+});
+
 test('access errors use the selected language', () => {
   const context = vm.createContext({ language: 'zh-CN' });
   vm.runInContext(source.slice(source.indexOf('const ENGLISH ='), source.indexOf('function applyLanguage(')), context);

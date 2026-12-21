@@ -595,7 +595,6 @@ public final class HttpFileServer implements Closeable {
                         invalidateListCache();
                         respond(out, started, 200, "{}", "");
                     } else if (path.equals("/api/thumbnail") && !post) {
-                        if (!config.thumbnailsEnabled()) throw new Failure(403, "媒体文件缩略图未启用");
                         if (!file.isFile()) throw new Failure(404, "文件不存在");
                         int size = intParam(query.get("size"), 240, 48, 1024);
                         String etag = "\"" + file.lastModified() + "-" + file.length() + "-" + size + "\"";

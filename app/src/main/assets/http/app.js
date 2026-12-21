@@ -572,7 +572,6 @@ const thumbnailObserver = 'IntersectionObserver' in window ? new IntersectionObs
   pumpThumbnails();
 }, { rootMargin: '160px' }) : null;
 function lazyThumbnail(image, file, size) {
-  if (user && user.thumbnails === false) return false;
   image.dataset.thumbnail = thumbnailUrl(file, size); image.decoding = 'async'; image.alt = ''; image.draggable = false;
   if (thumbnailObserver) { observedThumbnails.add(image); thumbnailObserver.observe(image); }
   else { image._near = true; image._queued = true; thumbnailQueue.push(image); requestAnimationFrame(pumpThumbnails); }
@@ -1854,7 +1853,7 @@ function renderFilmstrip() {
     const image = document.createElement('img'); lazyThumbnail(image,file,160);
     image.onload = () => { if (image.naturalWidth && image.naturalHeight && !previewAspects.has(file)) { previewAspects.set(file,image.naturalWidth/image.naturalHeight); if (file===previewFile() && !$('media-preview').hidden) updateFilmstripWidth(true); } };
     image.onerror = () => { image.remove(); const fallback = document.createElement('span'); fallback.style.cssText = 'display:grid;place-items:center;width:100%;height:100%;color:#707070'; fallback.append(svgIcon(mediaKind(file) === 'video' ? 'grid' : 'file')); button.append(fallback); };
-    if (user && user.thumbnails !== false) button.append(image); else button.append(svgIcon(mediaKind(file) === 'video' ? 'grid' : 'file'));
+    button.append(image);
     if (mediaKind(file) === 'video') { const badge = document.createElement('span'); badge.className = 'strip-badge'; badge.textContent = '▶'; button.append(badge); }
     button.onclick = () => { if (index!==previewIndex) showPreview(index,false,index>previewIndex?1:-1); }; fragment.append(button);
   }

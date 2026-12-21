@@ -242,7 +242,7 @@
     <string name="http_view_list">List</string>
     <string name="http_view_grid">Grid</string>
     <string name="http_thumbnails">Enable media thumbnails</string>
-    <string name="http_thumbnails_summary">Show media thumbnails in file lists; may affect performance</string>
+    <string name="http_thumbnails_summary">Show media thumbnails in file lists, which may affect performance. The media viewer always shows thumbnails.</string>
     <string name="http_https">Use HTTPS</string>
     <string name="http_https_on">Enabled; encrypted transfer</string>
     <string name="http_https_off">Disabled</string>
