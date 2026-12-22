@@ -7,6 +7,7 @@ import { mountViewer } from '/file-viewer/3.4.2/viewer.js';
   const locale = english ? 'en-US' : 'zh-CN';
   const extension = window.FTPSharePreviewType(name);
   let rendererExtension = extension;
+  const embedded = params.get('embed') === '1' && window.parent !== window;
   const get = id => document.getElementById(id);
   const message = document.getElementById('message');
   const text = (zh, en) => english ? en : zh;
@@ -18,12 +19,90 @@ import { mountViewer } from '/file-viewer/3.4.2/viewer.js';
   download.textContent = text('下载', 'Download');
   download.href = '/api/download?path=' + encodeURIComponent(path);
   const close = document.getElementById('close');
+  const maximize = get('maximize');
+  function notifyHost(action, details = {}) {
+    if (embedded) window.parent.postMessage({...details, type: 'ftpshare-preview-window', action}, location.origin);
+  }
+  const requestClose = () => {
+    if (embedded) notifyHost('close');
+    else window.close();
+  };
   close.setAttribute('aria-label', text('关闭', 'Close'));
-  close.onclick = () => { window.close(); };
+  close.onclick = requestClose;
   let controller;
   let operationBusy = false;
   let lastState;
-  let theme = 'light';
+  const accentValues = ['blue', 'purple', 'pink', 'red', 'orange', 'yellow', 'green'];
+  let theme = ['light', 'dark'].includes(params.get('theme'))
+    ? params.get('theme')
+    : ((window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light');
+  document.documentElement.dataset.accent = accentValues.includes(params.get('accent')) ? params.get('accent') : 'blue';
+  document.documentElement.dataset.theme = theme;
+  if (embedded) document.documentElement.dataset.embedded = 'true';
+  let hostMaximized = false;
+  // The embedded window can be resized independently of the FTP Share page.
+  // Only the host's mobile layout hides window controls or disables dragging.
+  let hostMobile = embedded && window.matchMedia && window.matchMedia('(max-width: 768px)').matches;
+  if (embedded) document.documentElement.dataset.hostMobile = String(hostMobile);
+  let dragPointer = null;
+  function syncMaximizeButton() {
+    if (!embedded) return;
+    maximize.hidden = false;
+    const label = text(hostMaximized ? '还原' : '最大化', hostMaximized ? 'Restore' : 'Maximize');
+    maximize.setAttribute('aria-label', label);
+    maximize.title = label;
+    maximize.setAttribute('aria-pressed', String(hostMaximized));
+  }
+  syncMaximizeButton();
+  if (embedded) {
+    const toolbar = get('preview-toolbar');
+    maximize.onclick = () => notifyHost('toggle-maximize');
+    document.addEventListener('pointerdown', () => notifyHost('activate'), true);
+    window.addEventListener('message', event => {
+      if (event.source !== window.parent || event.origin !== location.origin) return;
+      const data = event.data;
+      if (!data || data.type !== 'ftpshare-preview-window' || data.action !== 'state') return;
+      hostMaximized = !!data.maximized;
+      hostMobile = !!data.mobile;
+      if (['light', 'dark'].includes(data.theme) && data.theme !== theme) {
+        theme = data.theme;
+        document.documentElement.dataset.theme = theme;
+        syncThemeControl();
+        syncFrameScrollbars();
+      }
+      if (accentValues.includes(data.accent)) document.documentElement.dataset.accent = data.accent;
+      document.documentElement.dataset.hostMobile = String(hostMobile);
+      if (hostMaximized) {
+        dragPointer = null;
+        delete document.documentElement.dataset.dragging;
+      }
+      syncMaximizeButton();
+    });
+    toolbar.addEventListener('pointerdown', event => {
+      if (hostMaximized || hostMobile || dragPointer !== null || event.button !== 0 || event.isPrimary === false) return;
+      if (event.target instanceof Element && event.target.closest('button, a, input, select, textarea, label')) return;
+      event.preventDefault();
+      dragPointer = event.pointerId;
+      try { toolbar.setPointerCapture(dragPointer); } catch (_) {}
+      document.documentElement.dataset.dragging = 'true';
+      notifyHost('drag-start', {pointerId: dragPointer, screenX: event.screenX, screenY: event.screenY});
+    });
+    toolbar.addEventListener('pointermove', event => {
+      if (dragPointer !== event.pointerId) return;
+      notifyHost('drag-move', {pointerId: dragPointer, screenX: event.screenX, screenY: event.screenY});
+    });
+    const endDrag = event => {
+      if (dragPointer !== event.pointerId) return;
+      dragPointer = null;
+      delete document.documentElement.dataset.dragging;
+      if (toolbar.hasPointerCapture && toolbar.hasPointerCapture(event.pointerId)) toolbar.releasePointerCapture(event.pointerId);
+      notifyHost('drag-end', {pointerId: event.pointerId});
+    };
+    toolbar.addEventListener('pointerup', endDrag);
+    toolbar.addEventListener('pointercancel', endDrag);
+    toolbar.addEventListener('lostpointercapture', endDrag);
+    notifyHost('ready');
+  }
   let scrollbarObserver;
   let syncFrameScrollbars = () => {};
   function installScrollbars(root, css) {
@@ -94,6 +173,16 @@ import { mountViewer } from '/file-viewer/3.4.2/viewer.js';
   query.placeholder = text('搜索文档', 'Search document');
   get('search-submit').textContent = text('搜索', 'Search');
   get('document-print').textContent = text('打印', 'Print');
+  function syncThemeControl() {
+    const dark = theme === 'dark';
+    get('theme-moon').hidden = dark;
+    get('theme-sun').hidden = !dark;
+    const label = dark ? text('切换到浅色模式', 'Switch to light mode') : text('切换到深色模式', 'Switch to dark mode');
+    get('document-theme').setAttribute('aria-label', label);
+    get('document-theme').title = label;
+    get('document-theme').setAttribute('aria-pressed', String(dark));
+  }
+  syncThemeControl();
   function syncCodeSummary(ready) {
     const host = get('viewer');
     const summary = ready && (host.shadowRoot || host).querySelector('.code-toolbar strong');
@@ -201,19 +290,12 @@ import { mountViewer } from '/file-viewer/3.4.2/viewer.js';
     theme = next;
     document.documentElement.dataset.theme = theme;
     syncFrameScrollbars();
-    get('theme-moon').hidden = theme === 'dark';
-    get('theme-sun').hidden = theme !== 'dark';
-    const label = theme === 'dark' ? text('切换到浅色模式', 'Switch to light mode') : text('切换到深色模式', 'Switch to dark mode');
-    get('document-theme').setAttribute('aria-label', label);
-    get('document-theme').title = label;
-    get('document-theme').setAttribute('aria-pressed', String(theme === 'dark'));
+    syncThemeControl();
   });
-  get('document-theme').setAttribute('aria-label', text('切换到深色模式', 'Switch to dark mode'));
-  get('document-theme').title = text('切换到深色模式', 'Switch to dark mode');
   document.addEventListener('keydown', event => {
     if (event.key === 'Escape') {
       if (search.contains(event.target)) { event.preventDefault(); clearSearch(); }
-      else window.close();
+      else requestClose();
     } else if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'f' && !search.hidden) {
       event.preventDefault(); query.focus();
     }
@@ -256,7 +338,7 @@ import { mountViewer } from '/file-viewer/3.4.2/viewer.js';
       url: sourceUrl, filename: name, type: rendererExtension,
       onStateChange: syncToolbar,
       options: {
-        locale, theme: 'light', toolbar: false, pdf: { toolbar: false },
+        locale, theme, toolbar: false, pdf: { toolbar: false },
         onRenderStatus(status) {
           if (status.scope !== 'document') return;
           if (status.state === 'error') failed(status.error);

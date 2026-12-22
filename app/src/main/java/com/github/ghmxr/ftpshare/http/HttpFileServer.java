@@ -43,12 +43,14 @@ public final class HttpFileServer implements Closeable {
         String defaultView();
         default boolean thumbnailsEnabled() { return true; }
         default boolean documentPreviewEnabled() { return true; }
-        default long maxUploadBytes() { return 10_000_000_000L; }
+        default long maxUploadBytes() { return HttpSettings.DEFAULT_UPLOAD_LIMIT_BYTES; }
         default long usableSpace(File directory) { return directory.getUsableSpace(); }
         default long noProgressTimeoutMillis() { return 60_000; }
         InputStream asset(String name) throws IOException;
         default String locations(String scope) { return "[]"; }
         default void saveLocations(String scope, String json) { }
+        default String webSettings(String user) { return "{}"; }
+        default void saveWebSettings(String user, String json) { }
     }
     private static final class Session {
         final User user;
@@ -69,6 +71,7 @@ public final class HttpFileServer implements Closeable {
     private final Semaphore transferSlots = new Semaphore(4);
     private static final long DISK_RESERVE_BYTES = 64L * 1024 * 1024;
     private final Object uploadLock = new Object();
+    private final Object webSettingsLock = new Object();
     private long reservedUploadBytes;
     private final Map<String, Session> sessions = new ConcurrentHashMap<>();
     private static final class Bundle {
@@ -362,10 +365,14 @@ public final class HttpFileServer implements Closeable {
                     StaticAsset entry = staticAsset(asset);
                     boolean compressed = headers.getOrDefault("accept-encoding", "").matches(".*\\bgzip\\b.*") && !headers.get("accept-encoding").contains("gzip;q=0");
                     byte[] data = compressed ? entry.gzip : entry.data;
-                    String etag = "\"" + entry.digest + (compressed ? "-gzip" : "") + "\"";
+                    // The embedded copy of the preview page allows same-origin framing.
+                    // It is still a distinct CSP representation, so it must not share
+                    // a validator with the standalone page that denies all framing.
+                    boolean embeddedPreview = asset.equals("preview.html") && "1".equals(query.get("embed"));
+                    String etag = "\"" + entry.digest + (compressed ? "-gzip" : "") + (embeddedPreview ? "-embed" : "") + "\"";
                     String policy = !asset.equals("index.html") && entry.digest.equals(query.get("v")) ? "public, max-age=31536000, immutable" : "public, no-cache";
                     String caching = "Cache-Control: " + policy + "\r\nVary: Accept-Encoding\r\nETag: " + etag + "\r\n" + (compressed ? "Content-Encoding: gzip\r\n" : "");
-                    if (asset.equals("preview.html")) caching += previewPolicy();
+                    if (asset.equals("preview.html")) caching += previewPolicy(embeddedPreview);
                     if (etag.equals(headers.get("if-none-match"))) head(out, started, 304, type, -1, caching);
                     else { head(out, started, 200, type, data.length, caching); out.write(data); }
                 } else {
@@ -396,7 +403,11 @@ public final class HttpFileServer implements Closeable {
                         respond(out, started, 200, "{}", "");
                     } else if (path.equals("/api/list") && !post) {
                         if (!file.isDirectory()) throw new Failure(404, "文件夹不存在");
-                        String filesJson = listFilesJson(root, file, "1".equals(query.get("refresh")));
+                        // Folder sizes are loaded only for rows that become visible. This keeps
+                        // a directory listing from walking every child directory first.
+                        boolean deferredCounts = "0".equals(query.get("counts"));
+                        String filesJson = listFilesJson(root, file, "1".equals(query.get("refresh")), !deferredCounts);
+                        WebPreferences savedPreferences = WebPreferences.parse(config.webSettings(user.name));
                         String json = "{\"user\":" + quote(user.name)
                                 + ",\"scope\":" + quote(user.name + ":" + Integer.toHexString(root.getPath().hashCode()))
                                 + ",\"upload\":" + user.upload + ",\"zip\":" + config.zipEnabled()
@@ -404,8 +415,33 @@ public final class HttpFileServer implements Closeable {
                                 + ",\"delete\":" + user.allows(AccountPermissions.DELETE)
                                 + ",\"rename\":" + user.allows(AccountPermissions.RENAME)
                                 + ",\"createDirectory\":" + user.allows(AccountPermissions.CREATE_DIRECTORY)
-                                + ",\"defaultView\":" + quote(config.defaultView()) + ",\"thumbnails\":" + (config.thumbnailsEnabled() && user.allows(AccountPermissions.DOWNLOAD)) + ",\"documentPreview\":" + (config.documentPreviewEnabled() && user.allows(AccountPermissions.DOWNLOAD)) + ",\"files\":" + filesJson + "}";
+                                + ",\"defaultView\":" + quote(config.defaultView()) + ",\"thumbnails\":" + (config.thumbnailsEnabled() && user.allows(AccountPermissions.DOWNLOAD))
+                                + ",\"documentPreview\":" + (config.documentPreviewEnabled() && user.allows(AccountPermissions.DOWNLOAD))
+                                + ",\"documentPreviewEnabled\":" + config.documentPreviewEnabled()
+                                + ",\"webSettings\":" + savedPreferences.toJson() + ",\"files\":" + filesJson + "}";
                         respond(out, started, 200, json, "");
+                    } else if (path.equals("/api/settings") && !post) {
+                        WebPreferences savedPreferences = WebPreferences.parse(config.webSettings(user.name));
+                        respond(out, started, 200, "{\"settings\":" + savedPreferences.toJson() + "}", "");
+                    } else if (path.equals("/api/settings") && post) {
+                        long size = length(headers);
+                        if (size > 16384) throw new Failure(413, "设置内容过长");
+                        ByteArrayOutputStream body = new ByteArrayOutputStream(); copy(in, body, size);
+                        Map<String, String> form = query(body.toString("UTF-8"));
+                        synchronized (webSettingsLock) {
+                            WebPreferences preferences = WebPreferences.parse(config.webSettings(user.name));
+                            try {
+                                if ("folderSort".equals(form.get("key"))) {
+                                    preferences.putFolderSort(form.get("path"), form.get("sort"), form.get("direction"));
+                                } else preferences.put(form.get("key"), form.get("value"));
+                            } catch (IllegalArgumentException e) { throw new Failure(400, "设置内容无效"); }
+                            String saved = preferences.toJson();
+                            config.saveWebSettings(user.name, saved);
+                            respond(out, started, 200, "{\"settings\":" + saved + "}", "");
+                        }
+                    } else if (path.equals("/api/count") && !post) {
+                        if (!file.isDirectory()) throw new Failure(404, "文件夹不存在");
+                        respond(out, started, 200, "{\"count\":" + childCount(file, root) + "}", "");
                     } else if (path.equals("/api/bundle") && post) {
                         if (!config.zipEnabled()) throw new Failure(403, "ZIP 打包下载未开启");
                         long size = length(headers);
@@ -810,7 +846,16 @@ public final class HttpFileServer implements Closeable {
             case "tif": case "tiff": return "image/tiff";
             case "mp4": case "m4v": return "video/mp4";
             case "webm": return "video/webm";
-            case "ogv": case "ogg": return "video/ogg";
+            case "ogv": return "video/ogg";
+            case "mp3": return "audio/mpeg";
+            case "wav": return "audio/wav";
+            case "ogg": case "oga": case "opus": return "audio/ogg";
+            case "m4a": return "audio/mp4";
+            case "aac": return "audio/aac";
+            case "flac": return "audio/flac";
+            case "mid": case "midi": return "audio/midi";
+            case "amr": return "audio/amr";
+            case "weba": return "audio/webm";
             case "mov": return "video/quicktime";
             case "mkv": return "video/x-matroska";
             case "avi": return "video/x-msvideo";
@@ -955,12 +1000,14 @@ public final class HttpFileServer implements Closeable {
         // the preview page and every other Worker retain the stricter policy.
         if (path.equals("/file-viewer/3.4.2/wasm/cad/0.8.5/dwg-worker.js"))
             return "Content-Security-Policy: default-src 'none'; script-src 'self' 'unsafe-eval'; connect-src 'self'; worker-src 'none'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'\r\n";
-        return previewPolicy().replace("frame-ancestors 'none'", "frame-ancestors 'self'");
+        return previewPolicy(true);
     }
-    private static String previewPolicy() {
+    private static String previewPolicy(boolean embedded) {
         // Inline styles and local Workers/WASM are required by the viewer. No
         // external HTTP(S) origin is allowed, including links inside documents.
-        return "Content-Security-Policy: default-src 'none'; script-src 'self' blob: 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data: blob:; connect-src 'self' blob:; worker-src 'self' blob: data:; media-src 'self' blob: data:; frame-src 'self' blob:; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'\r\n";
+        // Only the explicit in-page preview variant may be framed, and only by
+        // this same origin. Opening preview.html normally remains unframeable.
+        return "Content-Security-Policy: default-src 'none'; script-src 'self' blob: 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data: blob:; connect-src 'self' blob:; worker-src 'self' blob: data:; media-src 'self' blob: data:; frame-src 'self' blob:; object-src 'none'; frame-ancestors " + (embedded ? "'self'" : "'none'") + "; base-uri 'none'; form-action 'none'\r\n";
     }
     private static String assetType(String name) {
         if (name.endsWith(".js") || name.endsWith(".mjs")) return "text/javascript; charset=utf-8";
@@ -1006,8 +1053,10 @@ public final class HttpFileServer implements Closeable {
     private void invalidateListCache() {
         synchronized (cacheLock) { listRevision++; listCache.clear(); }
     }
-    private String listFilesJson(File root, File directory, boolean refresh) throws Failure, IOException {
-        String key = root.getPath() + '\n' + directory.getPath();
+    private String listFilesJson(File root, File directory, boolean refresh, boolean includeCounts) throws Failure, IOException {
+        // Keep the default response fully backwards compatible. Listings used by the
+        // web client opt out of child counts and obtain them for visible rows on demand.
+        String key = root.getPath() + '\n' + directory.getPath() + (includeCounts ? "" : "\ncounts=0");
         long modified = directory.lastModified(), now = System.currentTimeMillis();
         synchronized (cacheLock) {
             ListCacheEntry cached = listCache.get(key);
@@ -1017,13 +1066,18 @@ public final class HttpFileServer implements Closeable {
         if (files == null) throw new Failure(403, "无法读取目录");
         StringBuilder json = new StringBuilder("["); boolean first = true;
         for (File child : files) {
-            if (child.getName().startsWith(".ftpshare-upload-") || !inside(root, child.getCanonicalFile())) continue;
+            if (child.getName().startsWith(".ftpshare-upload-")) continue;
+            File canonical = child.getCanonicalFile();
+            if (!inside(root, canonical)) continue;
             if (!first) json.append(','); first = false;
-            boolean childDirectory = child.isDirectory();
+            boolean childDirectory = canonical.isDirectory();
             json.append("{\"name\":").append(quote(child.getName())).append(",\"directory\":").append(childDirectory)
-                    .append(",\"size\":").append(childDirectory ? 0 : child.length())
-                    .append(",\"modified\":").append(child.lastModified())
-                    .append(",\"children\":").append(childDirectory ? childCount(child, root) : 0).append('}');
+                    .append(",\"size\":").append(childDirectory ? 0 : canonical.length())
+                    .append(",\"modified\":").append(canonical.lastModified());
+            if (!childDirectory) json.append(",\"children\":0");
+            else if (includeCounts) json.append(",\"children\":").append(childCount(child, root));
+            else json.append(",\"children\":null");
+            json.append('}');
         }
         String result = json.append(']').toString();
         synchronized (cacheLock) {
@@ -1089,20 +1143,7 @@ public final class HttpFileServer implements Closeable {
             case "pdf": return "application/pdf";
             default: break;
         }
-        String media = mediaType(name);
-        if (media != null) return media;
-        switch (extension) {
-            case "mp3": return "audio/mpeg";
-            case "wav": return "audio/wav";
-            case "ogg": case "oga": case "opus": return "audio/ogg";
-            case "m4a": return "audio/mp4";
-            case "aac": return "audio/aac";
-            case "flac": return "audio/flac";
-            case "mid": case "midi": return "audio/midi";
-            case "amr": return "audio/amr";
-            case "weba": return "audio/webm";
-            default: return null;
-        }
+        return mediaType(name);
     }
     private static String extension(String name) {
         int dot = name.lastIndexOf('.');

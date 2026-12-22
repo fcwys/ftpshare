@@ -47,11 +47,12 @@
     <a id="download">下载</a>
     <button id="document-print" type="button" hidden>打印</button>
     <button id="document-export" type="button" hidden>HTML</button>
-    <button id="document-theme" type="button" aria-label="切换到深色模式" aria-pressed="false" disabled>
-      <svg id="theme-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 13a8.5 8.5 0 0 1-9.5-9.5A8.5 8.5 0 1 0 20.5 13Z"/></svg>
-      <svg id="theme-sun" viewBox="0 0 24 24" aria-hidden="true" hidden><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></svg>
-    </button>
   </div>
+  <button id="document-theme" type="button" aria-label="切换到深色模式" aria-pressed="false" disabled>
+    <svg id="theme-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 13a8.5 8.5 0 0 1-9.5-9.5A8.5 8.5 0 1 0 20.5 13Z"/></svg>
+    <svg id="theme-sun" viewBox="0 0 24 24" aria-hidden="true" hidden><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></svg>
+  </button>
+  <button id="maximize" type="button" aria-label="最大化" title="最大化" aria-pressed="false" hidden><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 8V3h5M12 3h5v5M17 12v5h-5M8 17H3v-5"/></svg></button>
   <button id="close" type="button" aria-label="关闭">×</button>
 </header>
 <p id="message" role="status">正在加载预览…</p>

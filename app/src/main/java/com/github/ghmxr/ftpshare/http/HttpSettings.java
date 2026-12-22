@@ -13,6 +13,7 @@ import javax.crypto.spec.PBEKeySpec;
 
 /** HTTP settings and accounts deliberately use a separate preference file from FTP. */
 public final class HttpSettings implements HttpFileServer.Config {
+    public static final long DEFAULT_UPLOAD_LIMIT_BYTES = 10_000_000_000L;
     public final SharedPreferences prefs;
     private final Context context;
     public HttpSettings(Context context) {
@@ -25,10 +26,18 @@ public final class HttpSettings implements HttpFileServer.Config {
     @Override public boolean thumbnailsEnabled() { return prefs.getBoolean("thumbnails", true); }
     @Override public boolean documentPreviewEnabled() { return prefs.getBoolean("document_preview", true); }
     @Override public long maxUploadBytes() {
-        if (prefs.contains("upload_limit_bytes")) return prefs.getLong("upload_limit_bytes", 10_000_000_000L);
+        if (prefs.contains("upload_limit_bytes")) return prefs.getLong("upload_limit_bytes", DEFAULT_UPLOAD_LIMIT_BYTES);
         // Preserve explicitly saved limits from the previous MiB setting.
         if (prefs.contains("upload_limit_mib")) return prefs.getLong("upload_limit_mib", 0) * 1024L * 1024;
-        return 10_000_000_000L;
+        return DEFAULT_UPLOAD_LIMIT_BYTES;
+    }
+    /** An empty input restores the default 10GB limit; otherwise the value is in GB with at most 3 decimals. */
+    public static long parseUploadLimitBytes(String input) {
+        String text = input == null ? "" : input.trim();
+        if (text.isEmpty()) return DEFAULT_UPLOAD_LIMIT_BYTES;
+        java.math.BigDecimal value = new java.math.BigDecimal(text);
+        if (value.signum() < 0 || value.scale() > 3) throw new IllegalArgumentException();
+        return value.movePointRight(9).longValueExact();
     }
     public javax.net.ssl.SSLContext tlsContext() throws Exception {
         if (!https()) return null;
@@ -64,6 +73,24 @@ public final class HttpSettings implements HttpFileServer.Config {
     @Override public String defaultView() { return prefs.getString("view", "list"); }
     @Override public String locations(String scope) { return prefs.getString("locations:" + scope, "[]"); }
     @Override public void saveLocations(String scope, String json) { prefs.edit().putString("locations:" + scope, json).apply(); }
+    @Override public String webSettings(String user) {
+        return user == null ? "{}" : prefs.getString("web_settings:" + user, "{}");
+    }
+    @Override public void saveWebSettings(String user, String json) {
+        if (user != null) prefs.edit().putString("web_settings:" + user, WebPreferences.parse(json).toJson()).apply();
+    }
+    public void removeWebSettings(String user) {
+        if (user != null) prefs.edit().remove("web_settings:" + user).apply();
+    }
+    public void renameWebSettings(String previousName, String nextName) {
+        if (previousName == null || nextName == null || previousName.equals(nextName)) return;
+        String saved = prefs.getString("web_settings:" + previousName, null);
+        if (saved == null) return;
+        prefs.edit().remove("web_settings:" + previousName).putString("web_settings:" + nextName, saved).apply();
+    }
+    public static String webSettingsUser(JSONObject account) {
+        return isAnonymousUser(account) ? "匿名用户" : account == null ? null : account.optString("name");
+    }
     // Keep the existing preference as the mode; login-mode anonymous users live in users.
     public boolean isAnonymousMode() { return prefs.getBoolean("anonymous", true); }
     public static boolean isAnonymousUser(JSONObject user) { return user != null && user.optBoolean("anonymous", false); }

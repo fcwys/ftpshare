@@ -3,15 +3,20 @@ const $ = id => document.getElementById(id);
 const $$ = (selector, root = document) => Array.from(root.querySelectorAll(selector));
 
 let language = 'zh-CN';
-try { if (localStorage.getItem('ftpshare-language') === 'en') language = 'en'; } catch (_) {}
 const ENGLISH = {
   "上传到": "Upload to",
   "身份验证失败": "Authentication failed",
   "拒绝访问": "Access denied",
   "预览": "Preview",
+  "文档预览": "Document preview",
+  "文档预览方式": "Document preview mode",
+  "当前页": "Current page",
+  "新页面": "New page",
+  "最大化": "Maximize",
+  "还原": "Restore",
   "文件共享 - FTP Share": "File Sharing - FTP Share",
   "文件共享": "File Sharing",
-  "与手机的连接已断开，请检查文件共享是否已经启动": "Connection to the phone was lost. Check that file sharing is running.",
+  "与手机的连接已断开，请检查HTTP服务是否已经启动": "Connection to the phone was lost. Check that the HTTP service is running.",
   "位置": "Locations",
   "侧栏": "Sidebar",
   "收起侧栏": "Collapse sidebar",
@@ -38,7 +43,7 @@ const ENGLISH = {
   "上传": "Upload",
   "名称": "Name",
   "大小": "Size",
-  "种类": "Kind",
+  "类型": "Type",
   "修改日期": "Date modified",
   "文件列表": "File list",
   "路径": "Path",
@@ -267,7 +272,7 @@ function applyLanguage(refresh = false) {
   for (const element of $$('[data-i18n]')) element.textContent = t(element.dataset.i18n);
   for (const attribute of ['aria-label', 'title', 'placeholder'])
     for (const element of $$('[data-i18n-' + attribute + ']')) element.setAttribute(attribute, t(element.getAttribute('data-i18n-' + attribute)));
-  updateThemeControls(); updateViewButton();
+  updateThemeControls(); updateViewButton(); updateDocumentPreviewControls();
   $('sort-button').replaceChildren(document.createTextNode(t('排序')), caretSvg());
   $('preview-close').title = t('返回');
   $('preview-immersive').title = t($('media-preview').classList.contains('immersive') ? '退出全屏' : '切换全屏');
@@ -493,35 +498,97 @@ let pendingDelete = null; let renameTarget = null;
 let pendingDownload = []; let conflictResolve = null;
 let searchMode = false; let searchResults = []; let searchTerm = '';
 let loadId = 0;
+const RENDER_BATCH_SIZE = 60; const RENDER_FRAME_BUDGET = 8;
+// Keep a wheel turn of upcoming rows laid out and ready below the viewport.
+// Besides painting them before they scroll in, this lets the browser request
+// their thumbnails while they are still off screen.
+const WHEEL_PREFETCH_DISTANCE = 360;
+const THUMBNAIL_OVERSCAN = 160;
+let renderGeneration = 0; let renderFrame = 0;
+let rowWindowStart = 0; let rowWindowEnd = 0; let rowWindowFrame = 0;
 const LIST_CACHE_TTL = 5000;
 const listCache = new Map();
 let gridSizeIndex = 0; let listSizeIndex = 0;
-let themePreference = 'system'; let accentColor = 'blue';
+let themePreference = 'system'; let accentColor = 'blue'; let previewMode = 'new';
 const GRID_SIZES = [110, 150, 250, 500]; const LIST_SIZES = [40, 60, 80, 90];
+const FOLDER_SORT_LIMIT = 1000;
 const DEFAULT_COLUMNS = { name: 400, size: 200, type: 200, modified: 200 };
 let columnWidths = Object.assign({}, DEFAULT_COLUMNS);
 let columnTarget = null; let colResize = null;
-try {
-  mode = localStorage.getItem('ftpshare-view');
-  sort = localStorage.getItem('ftpshare-sort') || 'name';
-  direction = localStorage.getItem('ftpshare-direction') || 'asc';
-  const storedGridSize = localStorage.getItem('ftpshare-grid-size');
-  const storedListSize = localStorage.getItem('ftpshare-list-size');
-  gridSizeIndex = storedGridSize === null ? 0 : Number(storedGridSize);
-  listSizeIndex = storedListSize === null ? 0 : Number(storedListSize);
-  themePreference = localStorage.getItem('theme') || 'system';
-  accentColor = localStorage.getItem('accent-color') || 'blue';
-  const savedColumns = JSON.parse(localStorage.getItem('ftpshare-columns') || 'null');
-  if (savedColumns && typeof savedColumns === 'object') for (const key of Object.keys(DEFAULT_COLUMNS)) { const value = Number(savedColumns[key]); if (Number.isFinite(value) && value >= 150 && value <= 1200) columnWidths[key] = Math.round(value); }
-} catch (_) {}
-if (!['name', 'size', 'type', 'modified'].includes(sort)) sort = 'name';
-if (!['asc', 'desc'].includes(direction)) direction = 'asc';
-if (!['list', 'grid'].includes(mode)) mode = null;
-if (!Number.isInteger(gridSizeIndex) || gridSizeIndex < 0 || gridSizeIndex > 3) gridSizeIndex = 0;
-if (!Number.isInteger(listSizeIndex) || listSizeIndex < 0 || listSizeIndex > 3) listSizeIndex = 0;
-if (!['system', 'light', 'dark'].includes(themePreference)) themePreference = 'system';
-if (!['blue', 'purple', 'pink', 'red', 'orange', 'yellow', 'green'].includes(accentColor)) accentColor = 'blue';
-function remember(key, value) { try { localStorage.setItem('ftpshare-' + key, value); } catch (_) {} }
+const SORT_KEYS = ['name', 'size', 'type', 'modified'];
+const SORT_DIRECTIONS = ['asc', 'desc'];
+const THEME_VALUES = ['system', 'light', 'dark'];
+const ACCENT_VALUES = ['blue', 'purple', 'pink', 'red', 'orange', 'yellow', 'green'];
+let folderSorts = new Map();
+let webSettingsOwner = null;
+let webSettingsSerialized = null;
+let webSettingsSaveQueue = Promise.resolve();
+function normalizeFolderKey(path) { return String(path || '').replace(/^\/+|\/+$/g, ''); }
+function storedColumns(raw) {
+  const widths = Object.assign({}, DEFAULT_COLUMNS);
+  if (!raw || typeof raw !== 'object') return widths;
+  for (const key of Object.keys(DEFAULT_COLUMNS)) { const value = Number(raw[key]); if (Number.isFinite(value) && value >= 150 && value <= 1200) widths[key] = Math.round(value); }
+  return widths;
+}
+function rememberFolderSort(path = current) {
+  const key = normalizeFolderKey(path);
+  folderSorts.delete(key); folderSorts.set(key, {sort, direction});
+  while (folderSorts.size > FOLDER_SORT_LIMIT) folderSorts.delete(folderSorts.keys().next().value);
+}
+function saveWebSetting(key, value) {
+  const body = new URLSearchParams({key, value: String(value)});
+  return queueWebSettingsSave(body);
+}
+function saveFolderSort(path, nextSort, nextDirection) {
+  const body = new URLSearchParams({key: 'folderSort', path: normalizeFolderKey(path), sort: nextSort, direction: nextDirection});
+  return queueWebSettingsSave(body);
+}
+function queueWebSettingsSave(body) {
+  const ownerAtRequest = webSettingsOwner;
+  webSettingsSaveQueue = webSettingsSaveQueue.catch(() => {}).then(async () => {
+    const result = await api('/api/settings', {method: 'POST', body});
+    if (!result || !result.settings || typeof result.settings !== 'object') throw Error(t('服务响应异常'));
+    const canonical = JSON.stringify(result.settings);
+    // Keep the list cache in step with the server so navigating within its TTL
+    // cannot paint the preferences from before this save.
+    for (const cached of listCache.values()) if (cached.data && cached.data.scope === ownerAtRequest) cached.data.webSettings = result.settings;
+    if (user && user.scope === ownerAtRequest) { user.webSettings = result.settings; webSettingsSerialized = canonical; }
+  }).catch(error => {
+    toast(error.message);
+    if (user && user.scope === ownerAtRequest) { webSettingsOwner = null; webSettingsSerialized = null; }
+  });
+  return webSettingsSaveQueue;
+}
+function applyFolderSort(path) {
+  const saved = folderSorts.get(normalizeFolderKey(path));
+  sort = saved && SORT_KEYS.includes(saved.sort) ? saved.sort : 'name';
+  direction = saved && SORT_DIRECTIONS.includes(saved.direction) ? saved.direction : 'asc';
+}
+function applyWebSettings(data) {
+  const raw = data.webSettings && typeof data.webSettings === 'object' ? data.webSettings : {};
+  themePreference = THEME_VALUES.includes(raw.theme) ? raw.theme : 'system';
+  accentColor = ACCENT_VALUES.includes(raw.accentColor) ? raw.accentColor : 'blue';
+  previewMode = ['current', 'new'].includes(raw.previewMode) ? raw.previewMode : 'new';
+  language = ['zh-CN', 'en'].includes(raw.language) ? raw.language : 'zh-CN';
+  gridSizeIndex = /^[0-3]$/.test(String(raw.gridSizeIndex)) ? Number(raw.gridSizeIndex) : 0;
+  listSizeIndex = /^[0-3]$/.test(String(raw.listSizeIndex)) ? Number(raw.listSizeIndex) : 0;
+  showHidden = raw.showHidden === 'true';
+  mode = ['grid', 'list'].includes(raw.view) ? raw.view : (data.defaultView === 'grid' ? 'grid' : 'list');
+  let columns = null; try { columns = typeof raw.columns === 'string' ? JSON.parse(raw.columns) : null; } catch (_) {}
+  columnWidths = storedColumns(columns);
+  folderSorts = new Map();
+  if (Array.isArray(raw.folderSorts)) for (const entry of raw.folderSorts) {
+    if (!entry || !SORT_KEYS.includes(entry.sort) || !SORT_DIRECTIONS.includes(entry.direction)) continue;
+    const key = normalizeFolderKey(entry.path);
+    folderSorts.delete(key); folderSorts.set(key, {sort: entry.sort, direction: entry.direction});
+    while (folderSorts.size > FOLDER_SORT_LIMIT) folderSorts.delete(folderSorts.keys().next().value);
+  }
+  applyFolderSort(current);
+  const collapsed = raw.sidebarCollapsed === undefined ? matchMedia('(max-width:720px)').matches : raw.sidebarCollapsed === 'true';
+  applyTheme(); applyColumnWidths(); applySize(); updateViewButton(); collapseSidebar(collapsed, false);
+  applyLanguage(false);
+  if (user) { updateMenuStates(); render(); }
+}
 function setDisconnected(value) {
   const banner = $('disconnect-banner'); if (!banner) return;
   banner.hidden = !value; document.body.classList.toggle('disconnected', !!value);
@@ -553,8 +620,12 @@ function mediaKind(file) {
   if (!file || file.directory) return null;
   const ext = extensionOf(file.name).toLowerCase();
   if (/^(jpg|jpeg|jpe|png|gif|webp|avif|bmp|ico|heic|heif|tif|tiff|svg)$/.test(ext)) return 'image';
-  if (/^(mp4|m4v|webm|ogv|ogg|mov|mkv|avi|3gp|ts)$/.test(ext)) return 'video';
+  if (/^(mp4|m4v|webm|ogv|mov|mkv|avi|3gp|ts)$/.test(ext)) return 'video';
   return null;
+}
+function audioKind(file) {
+  if (!file || file.directory) return null;
+  return /^(mp3|wav|ogg|oga|opus|m4a|aac|flac|mid|midi|amr|weba)$/i.test(extensionOf(file.name)) ? 'audio' : null;
 }
 function mediaUrl(file) { return '/api/media?path=' + encodeURIComponent(fullPath(file)); }
 function thumbnailUrl(file, size = 160) {
@@ -564,24 +635,32 @@ function thumbnailUrl(file, size = 160) {
   return '/api/thumbnail?path=' + encodeURIComponent(fullPath(file)) + '&size=' + size + '&scope=' + encodeURIComponent(scope || '') + version;
 }
 const thumbnailQueue = [], observedThumbnails = new Set(); let thumbnailActive = 0;
-const thumbnailObserver = 'IntersectionObserver' in window ? new IntersectionObserver(items => {
-  for (const item of items) {
-    const image = item.target; image._near = item.isIntersecting;
-    if (item.isIntersecting && !image._queued) { image._queued = true; thumbnailQueue.push(image); }
-  }
-  pumpThumbnails();
-}, { rootMargin: '160px' }) : null;
-function lazyThumbnail(image, file, size) {
+function createThumbnailObserver(root) {
+  return 'IntersectionObserver' in window ? new IntersectionObserver(items => {
+    for (const item of items) {
+      const image = item.target; image._near = item.isIntersecting;
+      if (item.isIntersecting && !image._queued) { image._queued = true; thumbnailQueue.push(image); }
+    }
+    pumpThumbnails();
+  }, { root, rootMargin: THUMBNAIL_OVERSCAN + 'px ' + THUMBNAIL_OVERSCAN + 'px ' + (THUMBNAIL_OVERSCAN + WHEEL_PREFETCH_DISTANCE) + 'px ' + THUMBNAIL_OVERSCAN + 'px' }) : null;
+}
+// A viewport-rooted observer cannot see past #files' own scrollport. Rooting
+// the list observer on the scroller lets its bottom rootMargin prefetch the
+// same rows rendered by the virtual window's wheel lookahead.
+const thumbnailObserver = createThumbnailObserver(typeof $ === 'function' ? $('files') : null);
+const previewThumbnailObserver = createThumbnailObserver(null);
+function lazyThumbnail(image, file, size, inPreviewStrip = false) {
   image.dataset.thumbnail = thumbnailUrl(file, size); image.decoding = 'async'; image.alt = ''; image.draggable = false;
-  if (thumbnailObserver) { observedThumbnails.add(image); thumbnailObserver.observe(image); }
+  const observer = inPreviewStrip ? previewThumbnailObserver : thumbnailObserver;
+  if (observer) { image._thumbnailObserver = observer; observedThumbnails.add(image); observer.observe(image); }
   else { image._near = true; image._queued = true; thumbnailQueue.push(image); requestAnimationFrame(pumpThumbnails); }
   return true;
 }
 function pumpThumbnails() {
   while (thumbnailActive < 2 && thumbnailQueue.length) {
     const image = thumbnailQueue.shift(); image._queued = false;
-    if (!image.isConnected || !image._near) { if (!image.isConnected && thumbnailObserver) { thumbnailObserver.unobserve(image); observedThumbnails.delete(image); } continue; }
-    if (thumbnailObserver) { thumbnailObserver.unobserve(image); observedThumbnails.delete(image); }
+    if (!image.isConnected || !image._near) { if (!image.isConnected && image._thumbnailObserver) { image._thumbnailObserver.unobserve(image); observedThumbnails.delete(image); } continue; }
+    if (image._thumbnailObserver) { image._thumbnailObserver.unobserve(image); observedThumbnails.delete(image); }
     thumbnailActive++;
     const loaded = image.onload, failed = image.onerror; let retries = 0;
     const done = () => { thumbnailActive--; image.onload = loaded; image.onerror = failed; pumpThumbnails(); };
@@ -594,8 +673,65 @@ function pumpThumbnails() {
   }
 }
 function cleanThumbnailQueue() {
-  for (const image of observedThumbnails) if (!image.isConnected) { thumbnailObserver.unobserve(image); observedThumbnails.delete(image); }
+  for (const image of observedThumbnails) if (!image.isConnected) { image._thumbnailObserver?.unobserve(image); observedThumbnails.delete(image); }
   for (let i=thumbnailQueue.length-1;i>=0;i--) if (!thumbnailQueue[i].isConnected) { thumbnailQueue[i]._queued = false; thumbnailQueue.splice(i,1); }
+}
+// Directory sizes are counted on demand. The virtual window tells this queue
+// exactly which rows are on screen, so those are counted first without waiting
+// for IntersectionObserver notifications or walking thousands of folders.
+const DIRECTORY_COUNT_CONCURRENCY = 6;
+const directoryCountRows = new Map(), pendingDirectoryCounts = new Map(), inflightDirectoryCounts = new Map();
+let directoryCountActive = 0;
+function clearDirectoryCountTargets() {
+  directoryCountRows.clear(); pendingDirectoryCounts.clear();
+}
+function updateDirectoryCountLabel(row, count) {
+  const cell = row.querySelector('.file-size'), label = t('{count}项', {count});
+  if (cell && cell.textContent !== label) cell.textContent = label;
+}
+function pumpDirectoryCounts() {
+  while (directoryCountActive < DIRECTORY_COUNT_CONCURRENCY && pendingDirectoryCounts.size) {
+    let key, next;
+    for (const candidate of pendingDirectoryCounts) {
+      if (!next || candidate[1].priority < next.priority) { key = candidate[0]; next = candidate[1]; }
+    }
+    pendingDirectoryCounts.delete(key);
+    const file = next.file;
+    if (Number.isFinite(file.children) || inflightDirectoryCounts.get(key) === file) continue;
+    inflightDirectoryCounts.set(key, file); directoryCountActive++;
+    const done = () => { directoryCountActive--; if (inflightDirectoryCounts.get(key) === file) inflightDirectoryCounts.delete(key); pumpDirectoryCounts(); };
+    api('/api/count?path=' + encodeURIComponent(fullPath(file))).then(data => {
+      if (!data || !Number.isInteger(data.count) || data.count < 0) throw Error(t('服务响应异常'));
+      file.children = data.count;
+      const target = directoryCountRows.get(key);
+      if (target && target.file === file && target.row.isConnected) updateDirectoryCountLabel(target.row, data.count);
+    }).catch(() => {
+      const target = directoryCountRows.get(key);
+      if (target && target.file === file && target.row.isConnected) { const cell = target.row.querySelector('.file-size'); if (cell) cell.textContent = '—'; }
+    }).finally(done);
+  }
+}
+function enqueueDirectoryCount(key, file, priority) {
+  if (Number.isFinite(file.children) || inflightDirectoryCounts.get(key) === file) return;
+  pendingDirectoryCounts.set(key, {file, priority}); pumpDirectoryCounts();
+}
+function lazyDirectoryCount(row, file) {
+  directoryCountRows.set(entryKey(file), {row, file});
+}
+function scheduleDirectoryCounts(rows, start, end, visibleStart, visibleEnd) {
+  // The first visible row goes first, followed by rows closer to the viewport
+  // before those in the overscan buffer. Scrolling a long way drops queued rows
+  // that are no longer nearby, while requests already in flight finish normally.
+  const desired = new Map(), visibleCount = visibleEnd - visibleStart;
+  for (let index = visibleStart; index < visibleEnd; index++) if (rows[index]) desired.set(rows[index].dataset.key, index - visibleStart);
+  for (let index = start; index < visibleStart; index++) if (rows[index]) desired.set(rows[index].dataset.key, visibleCount + visibleStart - index);
+  for (let index = visibleEnd; index < end; index++) if (rows[index]) desired.set(rows[index].dataset.key, visibleCount + index - visibleEnd + 1);
+  for (const key of pendingDirectoryCounts.keys()) if (!desired.has(key)) pendingDirectoryCounts.delete(key);
+  for (const [key, priority] of desired) {
+    const target = directoryCountRows.get(key); if (!target) continue;
+    if (Number.isFinite(target.file.children)) { updateDirectoryCountLabel(target.row, target.file.children); pendingDirectoryCounts.delete(key); }
+    else enqueueDirectoryCount(key, target.file, priority);
+  }
 }
 function entryDownloadUrl(file) { return '/api/download?path=' + encodeURIComponent(fullPath(file)); }
 const documentPreviewExtensions = new Set(window.FTPSharePreviewExtensions || []);
@@ -606,7 +742,9 @@ function openFile(file) {
   if (!file) return;
   if (file.directory) { navigate(fullPath(file)); return; }
   if (!can('download')) { toast(t('拒绝访问')); return; }
+  if (audioKind(file)) { openAudio(file); return; }
   if (canPreviewDocument(file)) {
+    if (previewMode === 'current') { openDocumentPreview(file); return; }
     const target = '/preview.html?path=' + encodeURIComponent(fullPath(file)) + '&name=' + encodeURIComponent(file.name) + '&lang=' + encodeURIComponent(language);
     const opened = window.open(target, '_blank');
     if (opened) opened.opener = null;
@@ -618,6 +756,249 @@ function openFile(file) {
   const opened = window.open(target, '_blank', 'noopener');
   if (!opened) toast(t('浏览器拦截了新窗口，请允许弹出窗口后重试'));
 }
+let audioReturnFocus = null;
+function releaseAudioPlayer() {
+  const player = $('audio-player'); if (!player) return;
+  player.pause(); player.removeAttribute('src'); player.load();
+}
+function closeAudioDialog() {
+  const dialog = $('audio-dialog');
+  if (dialog && dialog.open) dialog.close();
+  else releaseAudioPlayer();
+}
+function openAudio(file) {
+  const dialog = $('audio-dialog'), player = $('audio-player'), title = $('audio-title');
+  if (!dialog || !player || typeof dialog.showModal !== 'function') {
+    const opened = window.open(mediaUrl(file), '_blank', 'noopener');
+    if (!opened) toast(t('浏览器拦截了新窗口，请允许弹出窗口后重试'));
+    return;
+  }
+  closeMenus();
+  audioReturnFocus = document.activeElement;
+  title.textContent = file.name;
+  player.src = mediaUrl(file);
+  dialog.showModal();
+  player.load();
+  // Opening an audio file is a user gesture, so start playback by default.
+  // A rejected autoplay promise (for example, a restrictive browser policy)
+  // leaves the native controls available without surfacing an app error.
+  const playback = player.play();
+  if (playback && typeof playback.catch === 'function') playback.catch(() => {});
+  player.focus({preventScroll: true});
+}
+function initAudioDialog() {
+  $('audio-dialog').addEventListener('close', () => {
+    releaseAudioPlayer();
+    if (audioReturnFocus && typeof audioReturnFocus.focus === 'function') audioReturnFocus.focus({preventScroll: true});
+    audioReturnFocus = null;
+  });
+  $('audio-dialog').addEventListener('click', event => { if (event.target === $('audio-dialog')) closeAudioDialog(); });
+  $('audio-close').onclick = closeAudioDialog;
+}
+
+const DOCUMENT_PREVIEW_MESSAGE = 'ftpshare-preview-window';
+// 每个当前页预览窗口都有独立的 <dialog> 与几何状态。使用非模态 show()，这样
+// 预览浮在文件列表之上时仍能继续点击其他文件打开第二个窗口；递增的
+// z-index 确保新窗口和正在拖动/缩放的窗口始终位于其他预览窗口之上。
+const documentPreviewStates = new Map();
+let documentPreviewFront = 400;
+function raiseDocumentPreview(state) {
+  if (!state || !state.dialog) return;
+  state.dialog.style.zIndex = String(++documentPreviewFront);
+}
+function updateDocumentPreviewControls(state) {
+  if (!state || !state.frame || !state.dialog.open || !state.frame.contentWindow) return;
+  state.frame.contentWindow.postMessage({type: DOCUMENT_PREVIEW_MESSAGE, action: 'state', maximized: state.maximized, mobile: window.matchMedia('(max-width: 768px)').matches, theme: resolvedTheme(), accent: accentColor}, location.origin);
+}
+function clearDocumentPreviewGeometry(dialog) {
+  for (const property of ['left', 'top', 'right', 'bottom', 'width', 'height']) dialog.style[property] = '';
+}
+function resetDocumentPreviewState(state) {
+  if (!state) return;
+  state.dialog.classList.remove('maximized', 'dragging', 'resizing');
+  clearDocumentPreviewGeometry(state.dialog);
+  Object.assign(state, {maximized: false, left: null, top: null, width: null, height: null, drag: null, resize: null});
+}
+function applyDocumentPreviewBounds(state) {
+  if (!state || state.left === null || state.width === null) return;
+  const {dialog} = state;
+  dialog.style.left = state.left + 'px'; dialog.style.top = state.top + 'px';
+  dialog.style.width = state.width + 'px'; dialog.style.height = state.height + 'px';
+  dialog.style.right = 'auto'; dialog.style.bottom = 'auto';
+}
+function clampDocumentPreviewPosition(state) {
+  if (!state || !state.dialog.open || state.maximized || state.left === null || state.width === null) return;
+  const viewportWidth = Math.max(0, window.innerWidth), viewportHeight = Math.max(0, window.innerHeight);
+  state.width = Math.max(Math.min(320, viewportWidth), Math.min(state.width, viewportWidth));
+  state.height = Math.max(Math.min(240, viewportHeight), Math.min(state.height, viewportHeight));
+  const maxLeft = Math.max(0, viewportWidth - state.width), maxTop = Math.max(0, viewportHeight - state.height);
+  state.left = Math.max(0, Math.min(state.left, maxLeft));
+  state.top = Math.max(0, Math.min(state.top, maxTop));
+  applyDocumentPreviewBounds(state);
+}
+function setDocumentPreviewMaximized(state, value) {
+  if (!state || !state.dialog.open) return;
+  const {dialog} = state, maximized = !!value;
+  if (maximized === state.maximized) return;
+  state.maximized = maximized;
+  state.drag = null; state.resize = null; dialog.classList.remove('dragging', 'resizing');
+  dialog.classList.toggle('maximized', maximized);
+  raiseDocumentPreview(state);
+  if (maximized) {
+    // Inline resize geometry would otherwise take precedence over the
+    // full-viewport stylesheet rule. The saved bounds remain in state for restore.
+    clearDocumentPreviewGeometry(dialog);
+  } else clampDocumentPreviewPosition(state);
+  updateDocumentPreviewControls(state);
+}
+function openDocumentPreview(file) {
+  let target = '/preview.html?path=' + encodeURIComponent(fullPath(file)) + '&name=' + encodeURIComponent(file.name) + '&lang=' + encodeURIComponent(language) + '&theme=' + encodeURIComponent(resolvedTheme()) + '&accent=' + encodeURIComponent(accentColor);
+  const template = $('document-preview-template');
+  const dialog = template && template.content ? template.content.firstElementChild.cloneNode(true) : null;
+  const frame = dialog ? dialog.querySelector('.document-preview-frame') : null;
+  if (!dialog || !frame || typeof dialog.show !== 'function') {
+    const opened = window.open(target, '_blank');
+    if (opened) opened.opener = null;
+    else toast(t('浏览器拦截了新窗口，请允许弹出窗口后重试'));
+    return;
+  }
+  closeMenus();
+  const state = {dialog, frame, maximized: false, left: null, top: null, width: null, height: null, drag: null, resize: null, returnFocus: document.activeElement};
+  documentPreviewStates.set(dialog, state);
+  dialog.setAttribute('aria-label', t('文档预览'));
+  dialog.addEventListener('pointerdown', () => raiseDocumentPreview(state), true);
+  frame.title = t('预览') + ' - ' + file.name;
+  dialog.addEventListener('close', () => {
+    frame.src = 'about:blank';
+    resetDocumentPreviewState(state);
+    documentPreviewStates.delete(dialog);
+    dialog.remove();
+    // Return focus only after the last floating preview is gone; while other
+    // previews remain open, the underlying page may still be covered by them.
+    if (!documentPreviewStates.size && state.returnFocus && typeof state.returnFocus.focus === 'function') state.returnFocus.focus({preventScroll: true});
+  });
+  dialog.addEventListener('click', event => { if (event.target === dialog) dialog.close(); });
+  dialog.querySelectorAll('.document-preview-resize').forEach(handle => {
+    handle.addEventListener('pointerdown', event => {
+      if (state.maximized || state.resize || state.drag || event.button !== 0 || event.isPrimary === false || window.matchMedia('(max-width: 768px)').matches) return;
+      const rect = dialog.getBoundingClientRect();
+      event.preventDefault();
+      raiseDocumentPreview(state);
+      state.left = rect.left; state.top = rect.top;
+      state.width = rect.width; state.height = rect.height;
+      applyDocumentPreviewBounds(state);
+      state.resize = {id: event.pointerId, direction: handle.dataset.resize, startX: event.clientX, startY: event.clientY, left: rect.left, top: rect.top, width: rect.width, height: rect.height};
+      dialog.classList.add('resizing');
+      if (handle.setPointerCapture) { try { handle.setPointerCapture(event.pointerId); } catch (_) {} }
+    });
+  });
+  frame.addEventListener('load', () => {
+    if (dialog.open && frame.getAttribute('src') !== 'about:blank') updateDocumentPreviewControls(state);
+  });
+  document.body.append(dialog);
+  raiseDocumentPreview(state);
+  frame.src = target + '&embed=1';
+  // Non-modal windows allow the file list to stay usable while previews float
+  // above it, so several files (including the same file) can be opened at once.
+  dialog.show();
+  updateDocumentPreviewControls(state);
+}
+function initDocumentPreviewDialog() {
+  window.addEventListener('message', event => {
+    const data = event.data;
+    if (!data || data.type !== DOCUMENT_PREVIEW_MESSAGE || event.origin !== location.origin) return;
+    let state = null;
+    for (const candidate of documentPreviewStates.values()) if (candidate.frame.contentWindow === event.source) { state = candidate; break; }
+    if (!state || !state.dialog.open) return;
+    const {dialog} = state;
+    if (data.action === 'ready') updateDocumentPreviewControls(state);
+    else if (data.action === 'activate') raiseDocumentPreview(state);
+    else if (data.action === 'close') dialog.close();
+    else if (data.action === 'toggle-maximize') setDocumentPreviewMaximized(state, !state.maximized);
+    else if (data.action === 'drag-start') {
+      if (state.maximized || state.resize || state.drag || !Number.isFinite(data.screenX) || !Number.isFinite(data.screenY) || window.matchMedia('(max-width: 768px)').matches) return;
+      const rect = dialog.getBoundingClientRect();
+      raiseDocumentPreview(state);
+      state.left = rect.left; state.top = rect.top;
+      state.width = rect.width; state.height = rect.height;
+      applyDocumentPreviewBounds(state);
+      state.drag = {id: data.pointerId, startX: data.screenX, startY: data.screenY, left: rect.left, top: rect.top};
+      dialog.classList.add('dragging');
+    } else if (data.action === 'drag-move') {
+      const drag = state.drag;
+      if (!drag || drag.id !== data.pointerId || !Number.isFinite(data.screenX) || !Number.isFinite(data.screenY)) return;
+      state.left = drag.left + data.screenX - drag.startX;
+      state.top = drag.top + data.screenY - drag.startY;
+      clampDocumentPreviewPosition(state);
+    } else if (data.action === 'drag-end' && state.drag?.id === data.pointerId) {
+      state.drag = null;
+      dialog.classList.remove('dragging');
+    }
+  });
+  window.addEventListener('pointermove', event => {
+    if (!Number.isFinite(event.clientX) || !Number.isFinite(event.clientY)) return;
+    for (const state of documentPreviewStates.values()) {
+      const resize = state.resize;
+      if (!resize || resize.id !== event.pointerId || !state.dialog.open) continue;
+      const viewportWidth = Math.max(0, window.innerWidth), viewportHeight = Math.max(0, window.innerHeight);
+      const dx = event.clientX - resize.startX, dy = event.clientY - resize.startY;
+      const direction = resize.direction;
+      let left = resize.left, top = resize.top, width = resize.width, height = resize.height;
+      if (direction.includes('e') || direction.includes('w')) {
+        const minWidth = Math.min(320, viewportWidth, resize.width);
+        if (direction.includes('e')) {
+          const maxWidth = Math.max(minWidth, viewportWidth - resize.left);
+          width = Math.max(minWidth, Math.min(resize.width + dx, maxWidth));
+        } else {
+          const right = Math.min(viewportWidth, resize.left + resize.width);
+          const maxWidth = Math.max(minWidth, right);
+          width = Math.max(minWidth, Math.min(resize.width - dx, maxWidth));
+          left = right - width;
+        }
+      }
+      if (direction.includes('s') || direction.includes('n')) {
+        const minHeight = Math.min(240, viewportHeight, resize.height);
+        if (direction.includes('s')) {
+          const maxHeight = Math.max(minHeight, viewportHeight - resize.top);
+          height = Math.max(minHeight, Math.min(resize.height + dy, maxHeight));
+        } else {
+          const bottom = Math.min(viewportHeight, resize.top + resize.height);
+          const maxHeight = Math.max(minHeight, bottom);
+          height = Math.max(minHeight, Math.min(resize.height - dy, maxHeight));
+          top = bottom - height;
+        }
+      }
+      Object.assign(state, {left, top, width, height});
+      applyDocumentPreviewBounds(state);
+      break;
+    }
+  });
+  const finishDocumentPreviewResize = event => {
+    for (const state of documentPreviewStates.values()) {
+      if (!state.resize || state.resize.id !== event.pointerId) continue;
+      state.resize = null;
+      state.dialog.classList.remove('resizing');
+    }
+  };
+  window.addEventListener('pointerup', finishDocumentPreviewResize);
+  window.addEventListener('pointercancel', finishDocumentPreviewResize);
+  window.addEventListener('resize', () => {
+    for (const state of documentPreviewStates.values()) {
+      if (!state.dialog.open) continue;
+      if (state.maximized) { updateDocumentPreviewControls(state); continue; }
+      if (window.matchMedia('(max-width: 768px)').matches) {
+        Object.assign(state, {drag: null, resize: null, left: null, top: null, width: null, height: null});
+        state.dialog.classList.remove('dragging', 'resizing');
+        clearDocumentPreviewGeometry(state.dialog);
+        updateDocumentPreviewControls(state);
+        continue;
+      }
+      clampDocumentPreviewPosition(state);
+      updateDocumentPreviewControls(state);
+    }
+  });
+}
+
 function selectedFiles() { return Array.from(selected).map(key => visibleByKey.get(key)).filter(Boolean); }
 
 /* 初始化图标与静态按钮 */
@@ -654,18 +1035,19 @@ function applySize() {
   } else {
     root.setProperty('--row-height', LIST_SIZES[index] + 'px');
   }
+  refreshRowWindow(true);
 }
 function adjustSize(delta) {
   const active = mode === 'grid' ? 'grid' : 'list';
-  if (active === 'grid') { gridSizeIndex = Math.max(0, Math.min(3, gridSizeIndex + delta)); remember('grid-size', String(gridSizeIndex)); }
-  else { listSizeIndex = Math.max(0, Math.min(3, listSizeIndex + delta)); remember('list-size', String(listSizeIndex)); }
+  if (active === 'grid') { gridSizeIndex = Math.max(0, Math.min(3, gridSizeIndex + delta)); saveWebSetting('gridSizeIndex', gridSizeIndex); }
+  else { listSizeIndex = Math.max(0, Math.min(3, listSizeIndex + delta)); saveWebSetting('listSizeIndex', listSizeIndex); }
   applySize();
 }
 function applyColumnWidths() {
   const root = document.documentElement.style;
   root.setProperty('--name-column', columnWidths.name + 'px'); root.setProperty('--size-column', columnWidths.size + 'px'); root.setProperty('--type-column', columnWidths.type + 'px'); root.setProperty('--modified-column', columnWidths.modified + 'px');
 }
-function saveColumnWidths() { try { localStorage.setItem('ftpshare-columns', JSON.stringify(columnWidths)); } catch (_) {} }
+function saveColumnWidths() { saveWebSetting('columns', JSON.stringify(columnWidths)); }
 
 /* 路径、标题与面包屑 */
 function directoryFromUrl() { return new URL(location.href).searchParams.get('path') || ''; }
@@ -701,13 +1083,24 @@ function updateSearchClear() { $('search-clear').hidden = !$('search').value; }
 function applyListData(path, data) {
   if (path !== current || scope !== data.scope) { selected.clear(); selectionAnchor = null; }
   current = path; entries = Array.isArray(data.files) ? data.files : []; user = data;
-  if (!mode) mode = data.defaultView === 'grid' ? 'grid' : 'list';
+  const serialized = JSON.stringify(data.webSettings || {});
+  if (webSettingsOwner !== data.scope || webSettingsSerialized !== serialized) {
+    webSettingsOwner = data.scope; webSettingsSerialized = serialized;
+    applyWebSettings(data);
+  } else applyFolderSort(path);
   applySize(); updateViewButton();
+  const previewRow = $('preview-mode-button') && $('preview-mode-button').closest('.settings-row');
+  if (previewRow) previewRow.hidden = data.documentPreviewEnabled === false;
   $('back').disabled = !path;
   $('upload-button').hidden = !data.upload; $('create-button').disabled = !data.createDirectory;
   if (scope !== data.scope) { scope = data.scope || ''; favorites = []; renderFavorites(); loadFavorites(); }
   selected = new Set(Array.from(selected).filter(key => entries.some(f => entryKey(f) === key)));
   renderPathHeader(); render(); renderFavorites();
+}
+function hasDeferredDirectoryCounts(files) { return Array.isArray(files) && files.some(file => file && file.directory && !Number.isFinite(file.children)); }
+function hasKnownDirectoryCounts(files) { return Array.isArray(files) && files.some(file => file && file.directory && Number.isFinite(file.children)); }
+function canReuseListResponse(cached, json, data) {
+  return !!cached && cached.json === json && !(hasKnownDirectoryCounts(cached.data.files) && hasDeferredDirectoryCounts(data.files));
 }
 function invalidateListCache() { listCache.clear(); }
 function cacheListData(path, data, json) {
@@ -723,16 +1116,19 @@ async function load(path = current, options = {}) {
     if (!options.force && Date.now() - cached.time < LIST_CACHE_TTL) return;
   }
   try {
-    const data = await api('/api/list?path=' + encodeURIComponent(path) + (options.force ? '&refresh=1' : ''));
+    const data = await api('/api/list?path=' + encodeURIComponent(path) + (options.force ? '&refresh=1' : '') + '&counts=0');
     if (id !== loadId) return;
     const json = JSON.stringify(data);
-    if (cached && cached.json === json) { cached.time = Date.now(); listCache.delete(path); listCache.set(path, cached); updateDirectoryUrl(path, options.history); return; }
+    // Child counts are deliberately absent from fresh listings and filled into the cached
+    // objects afterwards. Revalidate those counts rather than treating both null payloads
+    // as proof that the folders are still unchanged.
+    if (canReuseListResponse(cached, json, data)) { cached.time = Date.now(); listCache.delete(path); listCache.set(path, cached); updateDirectoryUrl(path, options.history); return; }
     cacheListData(path, data, json);
     apply(data);
   } catch (error) {
     if (id !== loadId) return;
     if (error.status === 401) {
-      invalidateListCache();
+      invalidateListCache(); webSettingsOwner = null; webSettingsSerialized = null;
       user = null; entries = []; visibleEntries = []; visibleByKey = new Map(); selected.clear(); scope = ''; favorites = [];
       clearFileRows(); renderFavorites(); updateSelection(); $('title').textContent = t('登录'); $('breadcrumbs').replaceChildren();
       $('upload-button').hidden = true; $('create-button').disabled = true;
@@ -767,13 +1163,10 @@ function renderFavorites() {
 
 /* 选择 */
 function updateSelection() {
-  $$('.file-row').forEach(row => {
-    const active = selected.has(row.dataset.key);
-    row.classList.toggle('selected', active); row.setAttribute('aria-selected', String(active));
-    const prev = row.previousElementSibling, next = row.nextElementSibling;
-    row.classList.toggle('selected-before', active && prev && prev.classList.contains('file-row') && selected.has(prev.dataset.key));
-    row.classList.toggle('selected-after', active && next && next.classList.contains('file-row') && selected.has(next.dataset.key));
-  });
+  $$('.file-row').forEach(updateRowSelection);
+  updateSelectionControls();
+}
+function updateSelectionControls() {
   $('select-all').textContent = t('全选');
   $('select-all').disabled = visibleEntries.length === 0;
   const cancel = $('select-cancel'); cancel.hidden = !(selected.size > 1 || selectMode);
@@ -783,6 +1176,13 @@ function updateSelection() {
   $('delete-selected').disabled = !can('delete') || !selected.size; $('delete-selected').title = can('delete') ? t('删除所选项目') : t('当前用户没有删除权限');
   document.body.classList.toggle('select-mode', selectMode);
   updateMenuStates();
+}
+function updateRowSelection(row) {
+  const active = selected.has(row.dataset.key);
+  row.classList.toggle('selected', active); row.setAttribute('aria-selected', String(active));
+  const prev = row.previousElementSibling, next = row.nextElementSibling;
+  row.classList.toggle('selected-before', active && prev && prev.classList.contains('file-row') && selected.has(prev.dataset.key));
+  row.classList.toggle('selected-after', active && next && next.classList.contains('file-row') && selected.has(next.dataset.key));
 }
 function selectFile(key, event) {
   const shift = event.shiftKey; const toggle = event.ctrlKey || event.metaKey || (matchMedia('(pointer:coarse)').matches && selectMode && !shift);
@@ -865,23 +1265,158 @@ function updateMenuStates() {
   $('choose-files').disabled = !writable; $('choose-folder').disabled = !writable || !can('createDirectory');
   for (const button of $$('#theme-menu [data-theme]')) setChecked(button, button.dataset.theme === themePreference);
   for (const button of $$('#language-menu [data-language]')) setChecked(button, button.dataset.language === language);
+  for (const button of $$('#preview-mode-menu [data-preview-mode]')) setChecked(button, button.dataset.previewMode === previewMode);
 }
 
 /* 排序渲染 */
+let nameCollator = null; let nameCollatorLanguage = '';
+function compareNames(a, b) {
+  if (nameCollatorLanguage !== language) {
+    try { nameCollator = new Intl.Collator(language, {numeric: true, sensitivity: 'base'}); }
+    catch (_) { nameCollator = null; }
+    nameCollatorLanguage = language;
+  }
+  return nameCollator ? nameCollator.compare(a, b) : a.localeCompare(b, language, {numeric: true, sensitivity: 'base'});
+}
 function sortFiles(source) {
   const term = $('search').value.trim().toLocaleLowerCase();
   const filtered = source.filter(file => (showHidden || !file.name.startsWith('.')) && (!term || file.name.toLocaleLowerCase().includes(term)));
-  return filtered.sort((a, b) => {
+  // Decorate once so a large folder does not recompute file types or create locale
+  // comparison work for every comparison in the sort.
+  const decorated = filtered.map(file => ({file, name: file.name, directory: file.directory, size: file.directory ? 0 : file.size, type: sort === 'type' ? typeLabel(file) : '', modified: Number(file.modified)}));
+  decorated.sort((a, b) => {
     if (a.directory !== b.directory) return a.directory ? -1 : 1;
     let order = 0;
-    if (sort === 'name') order = a.name.localeCompare(b.name, language, { numeric: true, sensitivity: 'base' });
-    else if (sort === 'size') order = (a.directory ? 0 : a.size) - (b.directory ? 0 : b.size);
-    else if (sort === 'type') order = typeLabel(a).localeCompare(typeLabel(b), language, { numeric: true, sensitivity: 'base' });
-    else order = Number(a.modified) - Number(b.modified);
-    if (!order) order = a.name.localeCompare(b.name, language, { numeric: true, sensitivity: 'base' });
+    if (sort === 'name') order = compareNames(a.name, b.name);
+    else if (sort === 'size') order = a.size - b.size;
+    else if (sort === 'type') order = compareNames(a.type, b.type);
+    else order = a.modified - b.modified;
+    if (!order) order = compareNames(a.name, b.name);
     return order * (direction === 'asc' ? 1 : -1);
   });
+  return decorated.map(item => item.file);
 }
+function cancelPendingRender() {
+  if (renderFrame) { cancelAnimationFrame(renderFrame); renderFrame = 0; }
+  renderGeneration++;
+}
+function renderInSlices(total, appendRange) {
+  let index = Math.min(RENDER_BATCH_SIZE, total);
+  appendRange(0, index);
+  if (index >= total) return;
+  const generation = renderGeneration;
+  const continueRender = () => {
+    renderFrame = 0;
+    if (generation !== renderGeneration) return;
+    const deadline = performance.now() + RENDER_FRAME_BUDGET;
+    do {
+      const end = Math.min(index + RENDER_BATCH_SIZE, total);
+      appendRange(index, end); index = end;
+    } while (index < total && performance.now() < deadline);
+    if (index < total) renderFrame = requestAnimationFrame(continueRender);
+  };
+  renderFrame = requestAnimationFrame(continueRender);
+}
+function createFileRow(file) {
+  const key = entryKey(file); const row = document.createElement('article'); row.className = 'file-row'; row.dataset.key = key; row.dataset.name = file.name; row.dataset.path = fullPath(file); if (file.directory) row.dataset.directory = '1';
+  row.setAttribute('role', 'option'); row.setAttribute('aria-selected', 'false'); row.tabIndex = -1; row.title = fullPath(file);
+  if (can('rename')) row.draggable = true;
+  row.onclick = event => {
+    if (suppressClick || event.target.closest('a,input')) return;
+    if (matchMedia('(pointer:coarse)').matches && !selectMode) { openFile(file); return; }
+    selectFile(key, event);
+  };
+  row.ondblclick = event => { if (!event.target.closest('a,input')) openFile(file); };
+  row.oncontextmenu = event => { event.preventDefault(); event.stopPropagation(); showContext(event, file); };
+  row.ondragstart = event => startMoveDrag(event, row, file, key);
+  row.ondragend = endMoveDrag;
+  const name = document.createElement('button'); name.type = 'button'; name.className = 'file-name'; name.title = file.name; name.tabIndex = -1;
+  const icon = document.createElement('span'); icon.className = 'file-icon' + (file.directory ? ' folder-icon' : '');
+  if (file.directory) icon.append(folderSvg()); else icon.append(fileIcon(extensionOf(file.name)));
+  if (mediaKind(file) && user && user.thumbnails !== false) {
+    const thumbnail = document.createElement('img'); icon.classList.add('media-thumbnail'); icon.append(thumbnail); lazyThumbnail(thumbnail,file,mode === 'grid' ? 240 : 96);
+    thumbnail.onerror = () => { thumbnail.remove(); icon.classList.remove('media-thumbnail'); };
+  }
+  const label = document.createElement('span'); label.textContent = file.name; name.append(icon, label);
+  name.setAttribute('aria-label', (file.directory ? t('文件夹 ') : t('文件 ')) + file.name);
+  const nameCell = document.createElement('div'); nameCell.className = 'name-cell'; nameCell.append(name); row.append(nameCell);
+  const sizeText = file.directory ? (Number.isFinite(file.children) ? t('{count}项', {count:file.children}) : '…') : bytes(file.size || 0);
+  for (const [className, value] of [['file-size', sizeText], ['file-type', typeLabel(file)], ['file-date', modifiedDate(file.modified)]]) {
+    const span = document.createElement('span'); span.className = className; span.textContent = value; row.append(span);
+  }
+  if (file.directory && !Number.isFinite(file.children)) lazyDirectoryCount(row, file);
+  return row;
+}
+function appendFileRows(container, rows) {
+  if (!rows.length) return;
+  const fragment = document.createDocumentFragment();
+  for (const file of rows) fragment.append(createFileRow(file));
+  const previous = container.lastElementChild;
+  container.append(fragment);
+  if (previous && previous.classList.contains('file-row')) updateRowSelection(previous);
+  for (let row = previous ? previous.nextElementSibling : container.firstElementChild; row; row = row.nextElementSibling)
+    if (row.classList.contains('file-row')) updateRowSelection(row);
+  refreshRowWindow(true);
+}
+function computeRowWindow(count, columns, rowHeight, gap, top, bottom, viewportHeight, requestedScroll, overscan = 240, lookahead = 0) {
+  if (!count || columns < 1) return {blockCount: 0, scrollTop: 0, firstRow: 0, lastBlock: -1, start: 0, end: 0, visibleStart: 0, visibleEnd: 0, remainingBlocks: 0, before: 0, after: 0};
+  const blockCount = Math.ceil(count / columns), step = rowHeight + gap;
+  const contentHeight = blockCount * rowHeight + Math.max(0, blockCount - 1) * gap;
+  // During a sidebar transition or window resize, the new column count can lower
+  // the total height before the browser clamps its old scrollTop. Clamp here too
+  // so the window always points at rows that exist, never at an empty tail.
+  const maxScroll = Math.max(0, contentHeight + top + bottom - viewportHeight);
+  const scrollTop = Math.max(0, Math.min(requestedScroll, maxScroll));
+  const firstRow = Math.min(blockCount - 1, Math.max(0, Math.floor((scrollTop - top - overscan) / step)));
+  const lastVisibleRow = Math.max(firstRow, Math.floor((scrollTop + viewportHeight + overscan + lookahead - top) / step));
+  const lastBlock = Math.min(blockCount - 1, lastVisibleRow);
+  const start = Math.min(count, firstRow * columns);
+  const end = Math.min(count, Math.max(start, (lastBlock + 1) * columns));
+  const firstOnScreen = Math.min(blockCount - 1, Math.max(0, Math.floor((scrollTop - top) / step)));
+  const lastOnScreen = Math.min(blockCount - 1, Math.max(firstOnScreen, Math.floor((scrollTop + viewportHeight - top) / step)));
+  const visibleStart = Math.min(count, firstOnScreen * columns);
+  const visibleEnd = Math.min(count, (lastOnScreen + 1) * columns);
+  const remainingBlocks = Math.max(0, blockCount - lastBlock - 1);
+  const before = firstRow ? firstRow * rowHeight + (firstRow - 1) * gap : 0;
+  const after = remainingBlocks ? remainingBlocks * rowHeight + (remainingBlocks - 1) * gap : 0;
+  return {blockCount, scrollTop, firstRow, lastBlock, start, end, visibleStart, visibleEnd, remainingBlocks, before, after};
+}
+function refreshRowWindow(force = false) {
+  const files = $('files'); const rows = files.querySelectorAll('.file-row');
+  if (!rows.length || !visibleEntries.length) { rowWindowStart = rowWindowEnd = 0; return; }
+  const style = getComputedStyle(files);
+  // Hidden rows do not have a layout box, so measure one row that is currently
+  // on screen (or briefly expose the first row while a new folder renders).
+  const probe = rows[rowWindowStart] || rows[0]; const temporaryProbe = !probe.classList.contains('window-visible');
+  if (temporaryProbe) probe.classList.add('window-visible');
+  let columns = 1; const rowHeight = probe.offsetHeight; let gap = 0;
+  if (mode === 'grid') {
+    columns = Math.max(1, style.gridTemplateColumns.trim().split(/\s+/).length);
+    gap = parseFloat(style.rowGap) || 0;
+  }
+  const top = parseFloat(style.paddingTop) || 0;
+  const {scrollTop, firstRow, lastBlock, start, end, visibleStart, visibleEnd, remainingBlocks, before, after} = computeRowWindow(visibleEntries.length, columns, rowHeight, gap, top, parseFloat(style.paddingBottom) || 0, files.clientHeight, files.scrollTop, 240, WHEEL_PREFETCH_DISTANCE);
+  if (temporaryProbe && (start > 0 || end === 0)) probe.classList.remove('window-visible');
+  if (!force && start === rowWindowStart && end === rowWindowEnd) { scheduleDirectoryCounts(rows, start, end, visibleStart, visibleEnd); return; }
+  // display:none rows keep the DOM small for paint/layout. Two non-interactive
+  // spacer boxes reserve the space above and below the on-screen rows.
+  files.style.setProperty('--row-before', before + 'px'); files.style.setProperty('--row-after', after + 'px');
+  files.style.setProperty('--row-before-blocks', String(firstRow)); files.style.setProperty('--row-after-blocks', String(remainingBlocks));
+  files.classList.toggle('has-row-before', before > 0); files.classList.toggle('has-row-after', after > 0);
+  for (let index = rowWindowStart; index < rowWindowEnd; index++) if (index < start || index >= end) rows[index]?.classList.remove('window-visible');
+  for (let index = start; index < end; index++) {
+    const row = rows[index]; if (!row) continue;
+    row.classList.add('window-visible'); updateRowSelection(row);
+  }
+  rowWindowStart = start; rowWindowEnd = end;
+  scheduleDirectoryCounts(rows, start, end, visibleStart, visibleEnd);
+}
+function scheduleRowWindowUpdate() {
+  if (rowWindowFrame) return;
+  rowWindowFrame = requestAnimationFrame(() => { rowWindowFrame = 0; refreshRowWindow(); });
+}
+$('files').addEventListener('scroll', scheduleRowWindowUpdate, {passive: true});
+if ('ResizeObserver' in window) new ResizeObserver(() => refreshRowWindow(true)).observe($('files'));
 function render() {
   const source = searchMode ? searchResults : entries;
   const filtered = sortFiles(source);
@@ -889,39 +1424,11 @@ function render() {
   selected = new Set(Array.from(selected).filter(key => visibleByKey.has(key)));
   if (selectionAnchor && !visibleByKey.has(selectionAnchor)) selectionAnchor = null;
   const files = $('files'); files.className = mode === 'grid' ? 'grid' : 'list';
-  clearFileRows(); $('table-head').hidden = mode === 'grid';
+  clearFileRows(); rowWindowStart = rowWindowEnd = 0; $('table-head').hidden = mode === 'grid';
   cleanThumbnailQueue();
-  const fragment = document.createDocumentFragment();
-  for (const file of filtered) {
-    const key = entryKey(file); const row = document.createElement('article'); row.className = 'file-row'; row.dataset.key = key; row.dataset.name = file.name; row.dataset.path = fullPath(file); if (file.directory) row.dataset.directory = '1';
-    row.setAttribute('role', 'option'); row.setAttribute('aria-selected', 'false'); row.tabIndex = -1; row.title = fullPath(file);
-    if (can('rename')) row.draggable = true;
-    row.onclick = event => {
-      if (suppressClick || event.target.closest('a,input')) return;
-      if (matchMedia('(pointer:coarse)').matches && !selectMode) { openFile(file); return; }
-      selectFile(key, event);
-    };
-    row.ondblclick = event => { if (!event.target.closest('a,input')) openFile(file); };
-    row.oncontextmenu = event => { event.preventDefault(); event.stopPropagation(); showContext(event, file); };
-    row.ondragstart = event => startMoveDrag(event, row, file, key);
-    row.ondragend = endMoveDrag;
-    const name = document.createElement('button'); name.type = 'button'; name.className = 'file-name'; name.title = file.name; name.tabIndex = -1;
-    const icon = document.createElement('span'); icon.className = 'file-icon' + (file.directory ? ' folder-icon' : '');
-    if (file.directory) icon.append(folderSvg()); else icon.append(fileIcon(extensionOf(file.name)));
-    if (mediaKind(file) && user && user.thumbnails !== false) {
-      const thumbnail = document.createElement('img'); icon.classList.add('media-thumbnail'); icon.append(thumbnail); lazyThumbnail(thumbnail,file,mode === 'grid' ? 240 : 96);
-      thumbnail.onerror = () => { thumbnail.remove(); icon.classList.remove('media-thumbnail'); };
-    }
-    const label = document.createElement('span'); label.textContent = file.name; name.append(icon, label);
-    name.setAttribute('aria-label', (file.directory ? t('文件夹 ') : t('文件 ')) + file.name);
-    const nameCell = document.createElement('div'); nameCell.className = 'name-cell'; nameCell.append(name); row.append(nameCell);
-    const sizeText = file.directory ? t('{count}项', {count:file.children == null ? 0 : file.children}) : bytes(file.size || 0);
-    for (const [className, value] of [['file-size', sizeText], ['file-type', typeLabel(file)], ['file-date', modifiedDate(file.modified)]]) {
-      const span = document.createElement('span'); span.className = className; span.textContent = value; row.append(span);
-    }
-    fragment.append(row);
-  }
-  files.append(fragment);
+  // Paint enough rows to fill the first viewport, then extend the list in small
+  // animation-frame slices so large folders never block input or first paint.
+  renderInSlices(filtered.length, (from, to) => appendFileRows(files, filtered.slice(from, to)));
   const empty = $('empty'); empty.hidden = filtered.length > 0;
   const term = $('search').value.trim();
   empty.querySelector('h2').textContent = term ? t('没有找到匹配的文件') : t('文件夹是空的');
@@ -931,17 +1438,18 @@ function render() {
     const active = button.dataset.sort === sort; button.classList.toggle('active', active); button.classList.toggle('descending', active && direction === 'desc');
     const old = button.querySelector('.sort-arrow'); if (old) old.remove();
     if (active) { const arrow = document.createElementNS(NS, 'svg'); arrow.setAttribute('viewBox', '0 0 10 14'); arrow.setAttribute('fill', 'none'); arrow.setAttribute('stroke', 'currentColor'); arrow.setAttribute('stroke-width', '1.4'); arrow.setAttribute('stroke-linecap', 'round'); arrow.setAttribute('stroke-linejoin', 'round'); arrow.setAttribute('aria-hidden', 'true'); arrow.classList.add('sort-arrow'); arrow.innerHTML = '<path d="M2 4.5 5 1.5l3 3"/>'; button.append(arrow); }
-    const names = { name: t('名称'), size: t('大小'), type: t('种类'), modified: t('修改日期') };
+    const names = { name: t('名称'), size: t('大小'), type: t('类型'), modified: t('修改日期') };
     button.setAttribute('aria-label', names[button.dataset.sort] + (active ? (direction === 'asc' ? t('，升序') : t('，降序')) : t('，点击排序')));
   }
   updateSelection(); updateMenuStates();
 }
 
 /* 视图与尺寸 */
-function setView(next) { if (!['grid', 'list'].includes(next)) return; mode = next; remember('view', mode); applySize(); updateViewButton(); render(); }
+function setView(next) { if (!['grid', 'list'].includes(next)) return; mode = next; saveWebSetting('view', mode); applySize(); updateViewButton(); render(); }
 function toggleView() { setView(mode === 'grid' ? 'list' : 'grid'); }
-function setHiddenFiles(show) {
+function setHiddenFiles(show, persist = true) {
   showHidden = !!show;
+  if (persist) saveWebSetting('showHidden', showHidden);
   if (!show) { selected = new Set(Array.from(selected).filter(key => { const file = visibleByKey.get(key); return !file || !file.name.startsWith('.'); })); if (selectionAnchor) { const file = visibleByKey.get(selectionAnchor); if (file && file.name.startsWith('.')) selectionAnchor = null; } }
   updateMenuStates(); if (user) render();
 }
@@ -983,7 +1491,7 @@ function showContext(event, file) {
   const inFavorites = canFavorite && favorites.some(item => item.path === fullPath(file));
   setMenuLabel('context-favorite', inFavorites ? t('从侧栏中移除') : t('添加到侧栏'));
   setMenuLabel('context-download', t('下载')); $('context-open').hidden = !one;
-  setMenuLabel('context-open', t(canPreviewDocument(file) || mediaKind(file) ? '预览' : '打开'));
+  setMenuLabel('context-open', t(canPreviewDocument(file) || mediaKind(file) || audioKind(file) ? '预览' : '打开'));
   const menu = $('context-menu'); openMenu(menu, event.clientX, event.clientY, null);
 }
 function showBlankMenu(x, y) {
@@ -1048,7 +1556,7 @@ function endColumnResize(event) { if (!colResize || event.pointerId !== colResiz
 document.addEventListener('pointerup', endColumnResize); document.addEventListener('pointercancel', endColumnResize);
 
 /* 菜单触发 */
-for (const [buttonId, menuId] of [['view-button', 'view-menu'], ['sort-button', 'sort-menu'], ['sidebar-menu-button', 'sidebar-menu'], ['toolbar-menu-button', 'toolbar-menu'], ['theme-button', 'theme-menu'], ['language-button', 'language-menu']]) {
+for (const [buttonId, menuId] of [['view-button', 'view-menu'], ['sort-button', 'sort-menu'], ['sidebar-menu-button', 'sidebar-menu'], ['toolbar-menu-button', 'toolbar-menu'], ['theme-button', 'theme-menu'], ['language-button', 'language-menu'], ['preview-mode-button', 'preview-mode-menu']]) {
   $(buttonId).addEventListener('click', event => { event.stopPropagation(); updateMenuStates(); toggleMenu($(menuId), $(buttonId)); });
 }
 $('upload-button').addEventListener('click', event => {
@@ -1059,9 +1567,15 @@ $('upload-button').addEventListener('click', event => {
 document.addEventListener('click', event => { if (!event.target.closest('#preview-help')) closeMenus(); });
 
 for (const button of $$('[data-view]')) { button.addEventListener('click', () => { setView(button.dataset.view); closeMenus(); }); }
-for (const button of $$('#sort-menu [data-sort]')) { button.addEventListener('click', () => { sort = button.dataset.sort; remember('sort', sort); render(); closeMenus(); }); }
-for (const button of $$('#sort-menu [data-direction]')) { button.addEventListener('click', () => { direction = button.dataset.direction; remember('direction', direction); render(); closeMenus(); }); }
-for (const button of $$('#table-head [data-sort]')) { button.addEventListener('click', () => { const key = button.dataset.sort; if (sort === key) direction = direction === 'asc' ? 'desc' : 'asc'; else { sort = key; direction = 'asc'; } remember('sort', sort); remember('direction', direction); render(); }); }
+function setFolderSort(nextSort, nextDirection) {
+  sort = nextSort; direction = nextDirection;
+  const path = normalizeFolderKey(current);
+  rememberFolderSort(path); saveFolderSort(path, sort, direction);
+  updateMenuStates(); render();
+}
+for (const button of $$('#sort-menu [data-sort]')) { button.addEventListener('click', () => { setFolderSort(button.dataset.sort, direction); closeMenus(); }); }
+for (const button of $$('#sort-menu [data-direction]')) { button.addEventListener('click', () => { setFolderSort(sort, button.dataset.direction); closeMenus(); }); }
+for (const button of $$('#table-head [data-sort]')) { button.addEventListener('click', () => { const key = button.dataset.sort; setFolderSort(key, sort === key ? (direction === 'asc' ? 'desc' : 'asc') : 'asc'); }); }
 
 /* 工具栏与菜单动作 */
 $('home').onclick = () => navigate('');
@@ -1088,17 +1602,17 @@ $('blank-upload-files').onclick = () => $('file-input').click(); $('blank-upload
 $('collapse-sidebar').onclick = event => { event.stopPropagation(); collapseSidebar(true); }; $('expand-sidebar').onclick = event => { event.stopPropagation(); collapseSidebar(false); }; $('sidebar-collapse').onclick = () => collapseSidebar(true);
 $('sidebar-settings').onclick = () => showSettings();
 $('sidebar-login').onclick = () => showLogin(!user);
-$('logout-button').onclick = async () => { try { await api('/api/logout', { method: 'POST', body: '' }); invalidateListCache(); clipboard = null; toast(t('已退出登录')); updateDirectoryUrl(''); await navigate('', { force: true, history: 'replace' }); } catch (error) { toast(error.message); } };
+$('logout-button').onclick = async () => { try { await api('/api/logout', { method: 'POST', body: '' }); invalidateListCache(); webSettingsOwner = null; webSettingsSerialized = null; clipboard = null; toast(t('已退出登录')); updateDirectoryUrl(''); await navigate('', { force: true, history: 'replace' }); } catch (error) { toast(error.message); } };
 function collapseSidebar(collapsed, persist = true) {
   document.body.classList.toggle('sidebar-collapsed', collapsed); $('expand-sidebar').hidden = !collapsed;
-  if (persist) { try { localStorage.setItem('ftpshare-sidebar-collapsed', String(collapsed)); } catch (_) {} } closeMenus();
+  if (persist) saveWebSetting('sidebarCollapsed', !!collapsed); closeMenus();
 }
-try { const stored = localStorage.getItem('ftpshare-sidebar-collapsed'); collapseSidebar(stored === null ? matchMedia('(max-width:720px)').matches : stored === 'true'); } catch (_) { collapseSidebar(matchMedia('(max-width:720px)').matches); }
+collapseSidebar(matchMedia('(max-width:720px)').matches, false);
 const smallScreen = matchMedia('(max-width:720px)'); smallScreen.addEventListener('change', event => { if (event.matches) collapseSidebar(true); });
 document.addEventListener('click', event => { if (matchMedia('(max-width:768px)').matches && !document.body.classList.contains('sidebar-collapsed') && !event.target.closest('aside') && !event.target.closest('#expand-sidebar')) collapseSidebar(true); });
 
 /* 图标尺寸 */
-$('icon-size').addEventListener('input', event => { const index = Number(event.target.value); if (mode === 'grid') { gridSizeIndex = index; remember('grid-size', String(index)); } else { listSizeIndex = index; remember('list-size', String(index)); } applySize(); });
+$('icon-size').addEventListener('input', event => { const index = Number(event.target.value); if (mode === 'grid') { gridSizeIndex = index; saveWebSetting('gridSizeIndex', index); } else { listSizeIndex = index; saveWebSetting('listSizeIndex', index); } applySize(); });
 $('size-smaller').onclick = () => adjustSize(-1); $('size-larger').onclick = () => adjustSize(1);
 
 /* 新建文件夹 */
@@ -1523,7 +2037,12 @@ function endMoveDrag() { resetMoveDrag(); }
 
 /* 橡皮筋框选 */
 function clearFileRows() {
-  for (const child of Array.from($('files').children)) if (child.id !== 'selection-box') child.remove();
+  cancelPendingRender(); clearDirectoryCountTargets();
+  const files = $('files');
+  rowWindowStart = rowWindowEnd = 0;
+  files.classList.remove('has-row-before', 'has-row-after');
+  for (const prop of ['--row-before', '--row-after', '--row-before-blocks', '--row-after-blocks']) files.style.removeProperty(prop);
+  for (const child of Array.from(files.children)) if (child.id !== 'selection-box') child.remove();
 }
 let rubberBand = null;
 document.querySelector('main').addEventListener('pointerdown', event => {
@@ -1536,14 +2055,43 @@ document.addEventListener('pointermove', event => {
   if (!rubberBand || event.pointerId !== rubberBand.pointer) return; const drag = rubberBand;
   if (!drag.active && Math.hypot(event.clientX - drag.x, event.clientY - drag.y) < 5) return;
   if (!drag.active) document.body.setPointerCapture(event.pointerId);
-  drag.active = true; event.preventDefault(); document.body.classList.add('selecting'); $('selection-box').hidden = false;
   const files = $('files'), bounds = files.getBoundingClientRect();
+  if (!drag.rects) {
+    drag.bounds = { left: bounds.left, top: bounds.top, bottom: bounds.bottom };
+    drag.rows = Array.from(files.querySelectorAll('.file-row'));
+    const sample = drag.rows[rowWindowStart] || drag.rows.find(row => row.classList.contains('window-visible'));
+    if (!sample) { rubberBand = null; return; }
+    const style = getComputedStyle(files); const rect = sample.getBoundingClientRect(); const gap = mode === 'grid' ? parseFloat(style.rowGap) || 0 : 0;
+    const columns = mode === 'grid' ? Math.max(1, style.gridTemplateColumns.trim().split(/\s+/).length) : 1;
+    const columnStep = mode === 'grid' ? rect.width + (parseFloat(style.columnGap) || 0) : 0;
+    const sampleIndex = drag.rows.indexOf(sample); const sampleColumn = sampleIndex % columns, sampleBlock = Math.floor(sampleIndex / columns);
+    const sampleLeft = rect.left - bounds.left + files.scrollLeft, sampleTop = rect.top - bounds.top + files.scrollTop;
+    // Off-screen rows use display:none, so derive their real content coordinates
+    // from the measured layout of a row that is currently on screen. Derive them
+    // for every visible entry too when a large folder is still rendering in slices.
+    drag.rects = visibleEntries.map((file, index) => {
+      const column = index % columns, block = Math.floor(index / columns);
+      const left = sampleLeft + (column - sampleColumn) * columnStep, top = sampleTop + (block - sampleBlock) * (rect.height + gap);
+      return { key: entryKey(file), left, right: left + rect.width, top, bottom: top + rect.height };
+    });
+  }
+  drag.active = true; event.preventDefault(); document.body.classList.add('selecting'); $('selection-box').hidden = false;
   const left = Math.min(drag.x, event.clientX), right = Math.max(drag.x, event.clientX), top = Math.min(drag.y, event.clientY), bottom = Math.max(drag.y, event.clientY);
   Object.assign($('selection-box').style, { left: (left - bounds.left + files.scrollLeft) + 'px', top: (top - bounds.top + files.scrollTop) + 'px', width: (right - left) + 'px', height: (bottom - top) + 'px' });
-  selected = new Set(drag.initial);
-  $$('.file-row').forEach(row => { const rect = row.getBoundingClientRect(); if (rect.right >= left && rect.left <= right && rect.bottom >= top && rect.top <= bottom) selected.add(row.dataset.key); });
-  updateSelection();
-  if (event.clientY > bounds.bottom - 20) files.scrollTop += 16; else if (event.clientY < bounds.top + 20) files.scrollTop -= 16;
+  const contentLeft = left - drag.bounds.left + files.scrollLeft, contentRight = right - drag.bounds.left + files.scrollLeft;
+  const contentTop = top - drag.bounds.top + files.scrollTop, contentBottom = bottom - drag.bounds.top + files.scrollTop;
+  const next = new Set(drag.initial);
+  drag.rects.forEach(rect => { if (rect.right >= contentLeft && rect.left <= contentRight && rect.bottom >= contentTop && rect.top <= contentBottom) next.add(rect.key); });
+  const changed = [];
+  drag.rects.forEach((rect, index) => { if (selected.has(rect.key) !== next.has(rect.key)) changed.push(index); });
+  if (changed.length) {
+    selected = next;
+    const affected = new Set();
+    changed.forEach(index => { for (let i = Math.max(0, index - 1); i <= Math.min(drag.rects.length - 1, index + 1); i++) if (drag.rows[i]) affected.add(drag.rows[i]); });
+    affected.forEach(updateRowSelection);
+    updateSelectionControls();
+  }
+  if (event.clientY > drag.bounds.bottom - 20) files.scrollTop += 16; else if (event.clientY < drag.bounds.top + 20) files.scrollTop -= 16;
 });
 function finishRubberBand(event) {
   if (!rubberBand) return; if (event && event.pointerId !== rubberBand.pointer) return;
@@ -1574,8 +2122,10 @@ function hexToRgba(hex, alpha) {
 function updateThemeControls() {
   $('theme-value').textContent = t(THEME_LABELS[themePreference] || '系统');
   $('language-value').textContent = language === 'en' ? 'English' : t('简体中文');
+  $('preview-mode-value').textContent = t(previewMode === 'current' ? '当前页' : '新页面');
   for (const button of $$('#theme-menu [data-theme]')) setChecked(button, button.dataset.theme === themePreference);
   for (const button of $$('#language-menu [data-language]')) setChecked(button, button.dataset.language === language);
+  for (const button of $$('#preview-mode-menu [data-preview-mode]')) setChecked(button, button.dataset.previewMode === previewMode);
   for (const button of $$('#accent-options .accent-dot')) { const active = button.dataset.accent === accentColor; button.classList.toggle('selected', active); button.setAttribute('aria-checked', String(active)); }
 }
 function applyTheme() {
@@ -1590,9 +2140,10 @@ function showSettings() { updateThemeControls(); if (!$('settings-dialog').open)
 $('settings-close').onclick = () => { closeMenus(); $('settings-dialog').close(); };
 $('settings-dialog').addEventListener('cancel', event => { if ($$('.popover').some(menu => !menu.hidden)) { event.preventDefault(); closeMenus(); } });
 $('settings-dialog').addEventListener('click', event => { if (event.target === $('settings-dialog')) { closeMenus(); $('settings-dialog').close(); } });
-for (const button of $$('#theme-menu [data-theme]')) button.addEventListener('click', () => { themePreference = button.dataset.theme; try { localStorage.setItem('theme', themePreference); } catch (_) {} applyTheme(); closeMenus(); });
-for (const button of $$('#language-menu [data-language]')) button.addEventListener('click', () => { language = button.dataset.language; remember('language', language); closeMenus(); applyLanguage(true); });
-for (const button of $$('#accent-options .accent-dot')) button.addEventListener('click', () => { accentColor = button.dataset.accent; try { localStorage.setItem('accent-color', accentColor); } catch (_) {} applyTheme(); });
+for (const button of $$('#theme-menu [data-theme]')) button.addEventListener('click', () => { themePreference = button.dataset.theme; saveWebSetting('theme', themePreference); applyTheme(); closeMenus(); });
+for (const button of $$('#language-menu [data-language]')) button.addEventListener('click', () => { language = button.dataset.language; saveWebSetting('language', language); closeMenus(); applyLanguage(true); });
+for (const button of $$('#preview-mode-menu [data-preview-mode]')) button.addEventListener('click', () => { previewMode = button.dataset.previewMode; saveWebSetting('previewMode', previewMode); updateThemeControls(); closeMenus(); });
+for (const button of $$('#accent-options .accent-dot')) button.addEventListener('click', () => { accentColor = button.dataset.accent; saveWebSetting('accentColor', accentColor); applyTheme(); });
 const darkScheme = matchMedia('(prefers-color-scheme: dark)');
 darkScheme.addEventListener('change', () => { if (themePreference === 'system') applyTheme(); });
 
@@ -1607,7 +2158,7 @@ $('login-form').onsubmit = async event => {
   try {
     const encoded = value => btoa(Array.from(new TextEncoder().encode(value), byte => String.fromCharCode(byte)).join(''));
     const body = new URLSearchParams({ name: encoded($('login-user').value), password: encoded($('login-pass').value) });
-    await api('/api/login', { method: 'POST', body }); loginRequired = false; $('login-dialog').close(); event.target.reset(); invalidateListCache(); toast(t('登录成功')); await navigate(directoryFromUrl(), { force: true, history: 'replace' }); }
+    await api('/api/login', { method: 'POST', body }); loginRequired = false; $('login-dialog').close(); event.target.reset(); invalidateListCache(); webSettingsOwner = null; webSettingsSerialized = null; toast(t('登录成功')); await navigate(directoryFromUrl(), { force: true, history: 'replace' }); }
   catch (error) { $('login-error').textContent = error.message; } finally { $('login-submit').disabled = false; }
 };
 
@@ -1797,7 +2348,8 @@ function showPreview(index, opening = false, direction = 0) {
     });
   };
   if (kind === 'video') {
-    element.controls = true; element.playsInline = true; element.preload = 'metadata';
+    element.controls = true; element.playsInline = true; element.preload = opening ? 'auto' : 'metadata';
+    element.autoplay = opening;
     element.onloadeddata = afterLoad;
   } else {
     element.alt = file.name; element.decoding = 'async';
@@ -1807,6 +2359,12 @@ function showPreview(index, opening = false, direction = 0) {
     };
   }
   element.src = mediaUrl(file);
+  // Only the video opened directly from the file list starts automatically.
+  // Moving through the filmstrip (and previous/next) keeps the new video paused.
+  if (kind === 'video' && opening) {
+    const playback = element.play();
+    if (playback && typeof playback.catch === 'function') playback.catch(() => {});
+  }
   if (filmstripCurrent) { filmstripCurrent.classList.remove('current'); filmstripCurrent.setAttribute('aria-current', 'false'); }
   filmstripCurrent = $('preview-strip').children[index];
   if (filmstripCurrent) { filmstripCurrent.classList.add('current'); filmstripCurrent.setAttribute('aria-current', 'true'); }
@@ -1850,7 +2408,7 @@ function renderFilmstrip() {
   cleanThumbnailQueue();
   for (const [index, file] of previewItems.entries()) {
     const button = document.createElement('button'); button.type = 'button'; button.title = file.name; button.setAttribute('aria-label', file.name); button.setAttribute('aria-current','false');
-    const image = document.createElement('img'); lazyThumbnail(image,file,160);
+    const image = document.createElement('img'); lazyThumbnail(image,file,160,true);
     image.onload = () => { if (image.naturalWidth && image.naturalHeight && !previewAspects.has(file)) { previewAspects.set(file,image.naturalWidth/image.naturalHeight); if (file===previewFile() && !$('media-preview').hidden) updateFilmstripWidth(true); } };
     image.onerror = () => { image.remove(); const fallback = document.createElement('span'); fallback.style.cssText = 'display:grid;place-items:center;width:100%;height:100%;color:#707070'; fallback.append(svgIcon(mediaKind(file) === 'video' ? 'grid' : 'file')); button.append(fallback); };
     button.append(image);
@@ -1902,7 +2460,7 @@ function finishPreviewPointer(event) {
   previewPointers.delete(event.pointerId); if (previewPointers.size === 0) previewGesture = null;
 }
 $('preview-stage').addEventListener('pointerup', finishPreviewPointer); $('preview-stage').addEventListener('pointercancel', finishPreviewPointer);
-window.addEventListener('resize', () => { if (!$('media-preview').hidden) { fitPreview(); updateFilmstripWidth(false); } });
+window.addEventListener('resize', () => { refreshRowWindow(true); clampDocumentPreviewPosition(); if (!$('media-preview').hidden) { fitPreview(); updateFilmstripWidth(false); } });
 document.addEventListener('keydown', event => {
   if ($('media-preview').hidden) return; const key = event.key.toLowerCase();
   if (event.target.closest('input') && event.key !== 'Escape') return;
@@ -1921,9 +2479,9 @@ document.addEventListener('keydown', event => {
 }, true);
 
 /* 引导 */
-initIcons(); applyLanguage(); applyTheme(); applyColumnWidths(); applySize(); updateViewButton(); document.body.classList.remove('select-mode');
+initIcons(); applyLanguage(); applyTheme(); applyColumnWidths(); applySize(); updateViewButton(); initAudioDialog(); initDocumentPreviewDialog(); document.body.classList.remove('select-mode');
 $('preview-strip').hidden = false; $('preview-help').hidden = true;
-renderPathHeader(); updateSearchClear(); setHiddenFiles(false); renderFavorites(); updateMenuStates();
+renderPathHeader(); updateSearchClear(); renderFavorites(); updateMenuStates();
 load(directoryFromUrl(), { history: 'replace' });
 
 window.addEventListener('offline', () => setDisconnected(true));

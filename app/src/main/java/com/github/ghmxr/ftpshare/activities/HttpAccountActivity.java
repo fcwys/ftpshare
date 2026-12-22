@@ -91,6 +91,7 @@ public final class HttpAccountActivity extends BaseActivity {
                     .setNegativeButton(R.string.dialog_button_cancel, null).setPositiveButton(R.string.dialog_button_confirm, (dialog, which) -> {
                         if (blocked()) return;
                         JSONArray users = settings.users(); users.remove(index); settings.prefs.edit().putString("users", users.toString()).apply();
+                        settings.removeWebSettings(HttpSettings.webSettingsUser(previous));
                         finish();
                     }).show();
             return true;
@@ -135,6 +136,10 @@ public final class HttpAccountActivity extends BaseActivity {
     }
     private void saveUser(JSONArray users, JSONObject user) throws JSONException {
         if (blocked()) return;
+        if (previous != null && !anonymous) {
+            String oldName = HttpSettings.webSettingsUser(previous), newName = user.optString("name");
+            if (!oldName.equals(newName)) settings.renameWebSettings(oldName, newName);
+        }
         if (index < 0) users.put(user); else users.put(index, user);
         settings.prefs.edit().putString("users", users.toString()).apply(); finish();
     }

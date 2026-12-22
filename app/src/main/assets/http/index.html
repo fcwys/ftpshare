@@ -12,7 +12,7 @@
 <script src="/app.js" defer></script>
 </head>
 <body>
-<div id="disconnect-banner" hidden><p><span id="disconnect-icon" aria-hidden="true"></span><span data-i18n="与手机的连接已断开，请检查文件共享是否已经启动">与手机的连接已断开，请检查文件共享是否已经启动</span></p></div>
+<div id="disconnect-banner" hidden><p><span id="disconnect-icon" aria-hidden="true"></span><span data-i18n="与手机的连接已断开，请检查HTTP服务是否已经启动">与手机的连接已断开，请检查HTTP服务是否已经启动</span></p></div>
 <aside id="sidebar" aria-label="侧栏" data-i18n-aria-label="侧栏">
   <div class="sidebar-toolbar">
     <button id="collapse-sidebar" type="button" aria-label="收起侧栏" data-i18n-aria-label="收起侧栏"></button>
@@ -60,7 +60,7 @@
   <div id="table-head" role="row">
     <div class="col"><button type="button" data-sort="name"><span data-i18n="名称">名称</span></button><span class="col-resize" data-col="name" role="separator" aria-orientation="vertical"></span></div>
     <div class="col"><button type="button" data-sort="size"><span data-i18n="大小">大小</span></button><span class="col-resize" data-col="size" role="separator" aria-orientation="vertical"></span></div>
-    <div class="col"><button type="button" data-sort="type"><span data-i18n="种类">种类</span></button><span class="col-resize" data-col="type" role="separator" aria-orientation="vertical"></span></div>
+    <div class="col"><button type="button" data-sort="type"><span data-i18n="类型">类型</span></button><span class="col-resize" data-col="type" role="separator" aria-orientation="vertical"></span></div>
     <div class="col"><button type="button" data-sort="modified"><span data-i18n="修改日期">修改日期</span></button><span class="col-resize" data-col="modified" role="separator" aria-orientation="vertical"></span></div>
     <div></div>
   </div>
@@ -130,7 +130,7 @@
 <div id="sort-menu" class="popover check-menu" role="menu" hidden>
   <button id="sort-name" type="button" data-sort="name" role="menuitemradio"><span class="menu-check"></span><span class="menu-icon"></span><span class="menu-label" data-i18n="名称">名称</span></button>
   <button id="sort-size" type="button" data-sort="size" role="menuitemradio"><span class="menu-check"></span><span class="menu-icon"></span><span class="menu-label" data-i18n="大小">大小</span></button>
-  <button id="sort-type" type="button" data-sort="type" role="menuitemradio"><span class="menu-check"></span><span class="menu-icon"></span><span class="menu-label" data-i18n="种类">种类</span></button>
+  <button id="sort-type" type="button" data-sort="type" role="menuitemradio"><span class="menu-check"></span><span class="menu-icon"></span><span class="menu-label" data-i18n="类型">类型</span></button>
   <button id="sort-modified" type="button" data-sort="modified" role="menuitemradio"><span class="menu-check"></span><span class="menu-icon"></span><span class="menu-label" data-i18n="修改日期">修改日期</span></button>
   <hr>
   <button id="sort-asc" type="button" data-direction="asc" role="menuitemradio"><span class="menu-check"></span><span class="menu-icon"></span><span class="menu-label" data-i18n="升序">升序</span></button>
@@ -280,6 +280,7 @@
   <div class="settings-body">
     <div class="settings-row"><span class="settings-label" data-i18n="主题">主题</span><button id="theme-button" class="settings-value" type="button" aria-haspopup="menu" aria-expanded="false"><span id="theme-value" data-i18n="系统">系统</span></button></div>
     <div class="settings-row"><span class="settings-label" data-i18n="语言">语言</span><button id="language-button" class="settings-value" type="button" aria-haspopup="menu" aria-expanded="false"><span id="language-value" data-i18n="简体中文">简体中文</span></button></div>
+    <div class="settings-row"><span class="settings-label" data-i18n="文档预览方式">文档预览方式</span><button id="preview-mode-button" class="settings-value" type="button" aria-haspopup="menu" aria-expanded="false"><span id="preview-mode-value">新页面</span></button></div>
     <div class="settings-row settings-row-accent"><span class="settings-label" data-i18n="主题色">主题色</span><div id="accent-options" class="accent-options" role="radiogroup" aria-label="主题色" data-i18n-aria-label="主题色">
       <button class="accent-dot" type="button" data-accent="blue" aria-label="蓝色" data-i18n-aria-label="蓝色"><span class="accent-check" aria-hidden="true">✓</span></button>
       <button class="accent-dot" type="button" data-accent="purple" aria-label="紫色" data-i18n-aria-label="紫色"><span class="accent-check" aria-hidden="true">✓</span></button>
@@ -299,7 +300,30 @@
     <button type="button" data-language="zh-CN" role="menuitemradio"><span class="menu-check"></span><span class="menu-icon"></span><span class="menu-label" data-i18n="简体中文">简体中文</span></button>
     <button type="button" data-language="en" role="menuitemradio"><span class="menu-check"></span><span class="menu-icon"></span><span class="menu-label">English</span></button>
   </div>
+  <div id="preview-mode-menu" class="popover check-menu settings-menu" role="menu" hidden>
+    <button type="button" data-preview-mode="current" role="menuitemradio"><span class="menu-check"></span><span class="menu-icon"></span><span class="menu-label" data-i18n="当前页">当前页</span></button>
+    <button type="button" data-preview-mode="new" role="menuitemradio"><span class="menu-check"></span><span class="menu-icon"></span><span class="menu-label" data-i18n="新页面">新页面</span></button>
+  </div>
 </dialog>
+
+<dialog id="audio-dialog" class="audio-dialog" aria-labelledby="audio-title">
+  <div class="audio-dialog-head"><h2 id="audio-title"></h2><button id="audio-close" class="dialog-close" type="button" aria-label="关闭" data-i18n-aria-label="关闭">&times;</button></div>
+  <audio id="audio-player" controls preload="metadata"></audio>
+</dialog>
+
+<template id="document-preview-template">
+  <dialog class="document-preview-dialog" aria-label="文档预览">
+    <iframe class="document-preview-frame" title="预览"></iframe>
+    <span class="document-preview-resize" data-resize="n" aria-hidden="true"></span>
+    <span class="document-preview-resize" data-resize="s" aria-hidden="true"></span>
+    <span class="document-preview-resize" data-resize="e" aria-hidden="true"></span>
+    <span class="document-preview-resize" data-resize="w" aria-hidden="true"></span>
+    <span class="document-preview-resize" data-resize="ne" aria-hidden="true"></span>
+    <span class="document-preview-resize" data-resize="nw" aria-hidden="true"></span>
+    <span class="document-preview-resize" data-resize="se" aria-hidden="true"></span>
+    <span class="document-preview-resize" data-resize="sw" aria-hidden="true"></span>
+  </dialog>
+</template>
 
 
 <dialog id="upload-error-dialog">

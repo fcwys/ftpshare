@@ -27,6 +27,7 @@ public class HttpFileServerTest {
     private volatile long uploadLimit = 10_000_000_000L, progressTimeout = 60_000;
     private volatile java.util.function.ToLongFunction<File> usableSpace = File::getUsableSpace;
     private final Map<String, String> locationStore = new ConcurrentHashMap<>();
+    private final Map<String, String> webSettingsStore = new ConcurrentHashMap<>();
     @Before public void start() throws Exception {
         root = temporary.newFolder("share");
         userRoot = root;
@@ -55,6 +56,8 @@ public class HttpFileServerTest {
             }
             public String locations(String scope) { return locationStore.getOrDefault(scope, "[]"); }
             public void saveLocations(String scope, String json) { locationStore.put(scope, json); }
+            public String webSettings(String user) { return webSettingsStore.getOrDefault(user, "{}"); }
+            public void saveWebSettings(String user, String json) { webSettingsStore.put(user, json); }
         };
     }
     @After public void stop() { if (server != null) server.close(); }
@@ -340,7 +343,7 @@ public class HttpFileServerTest {
         Files.write(new File(root, "report.pdf").toPath(), new byte[]{1});
         documentPreview = false;
         assertTrue(request("GET", "/api/list", "", "").text().contains("\"documentPreview\":false"));
-        for (String path : new String[]{"/api/document?path=report.pdf", "/preview.html", "/file-viewer/3.4.2/wasm/cad/libredwg-web.wasm"})
+        for (String path : new String[]{"/api/document?path=report.pdf", "/preview.html", "/preview.html?embed=1", "/file-viewer/3.4.2/wasm/cad/libredwg-web.wasm"})
             assertEquals(path, 403, request("GET", path, "", "").status());
         assertEquals(200, request("GET", "/api/download?path=report.pdf", "", "").status());
     }
@@ -357,10 +360,22 @@ public class HttpFileServerTest {
         assertEquals(200, preview.status());
         assertTrue(preview.header.contains("connect-src 'self' blob:"));
         assertTrue(preview.header.contains("'wasm-unsafe-eval'"));
+        assertTrue(preview.header.contains("frame-ancestors 'none'"));
         String etag = Arrays.stream(preview.header.split("\r\n")).filter(h -> h.startsWith("ETag:")).findFirst().get().substring(6);
         Response cached = request("GET", "/preview.html", "", "If-None-Match: " + etag + "\r\n");
         assertEquals(304, cached.status());
         assertTrue(cached.header.contains("connect-src 'self' blob:"));
+        Response embedded = request("GET", "/preview.html?embed=1", "", "");
+        assertEquals(200, embedded.status());
+        assertTrue(embedded.header.contains("frame-ancestors 'self'"));
+        assertFalse(embedded.header.contains("frame-ancestors 'none'"));
+        String embeddedEtag = embedded.header.lines().filter(h -> h.startsWith("ETag:")).findFirst().get().substring(6);
+        assertNotEquals(etag, embeddedEtag);
+        Response cachedEmbedded = request("GET", "/preview.html?embed=1", "", "If-None-Match: " + embeddedEtag + (char) 13 + (char) 10);
+        assertEquals(304, cachedEmbedded.status());
+        assertTrue(cachedEmbedded.header.contains("frame-ancestors 'self'"));
+        Response notEmbedded = request("GET", "/preview.html?embed=0", "", "");
+        assertTrue(notEmbedded.header.contains("frame-ancestors 'none'"));
     }
     @Test public void offlineDocumentPreviewInBrowser() throws Exception {
         Assume.assumeTrue("Run .buildenv/file-viewer-tools/test-file-viewer.ps1 to enable browser checks", "1".equals(System.getenv("FTPSHARE_PREVIEW_BROWSER_TEST")));
@@ -663,6 +678,35 @@ public class HttpFileServerTest {
         assertEquals(200, request("GET", "/api/media?path=empty.mp4", "", "").status());
         assertEquals(416, request("GET", "/api/media?path=empty.mp4", "", "Range: bytes=0-\r\n").status());
     }
+    @Test public void mediaStreamsEveryWebAudioFormatForInlinePlayback() throws Exception {
+        String[][] formats = {
+                {"song.mp3", "audio/mpeg"}, {"take.M4A", "audio/mp4"}, {"voice.wav", "audio/wav"},
+                {"album.flac", "audio/flac"}, {"score.mid", "audio/midi"}, {"score.midi", "audio/midi"},
+                {"podcast.ogg", "audio/ogg"}, {"music.oga", "audio/ogg"}, {"voice.opus", "audio/ogg"},
+                {"ring.aac", "audio/aac"}, {"call.amr", "audio/amr"}, {"record.weba", "audio/webm"}
+        };
+        for (String[] format : formats) {
+            String name = format[0], mime = format[1];
+            Files.write(new File(root, name).toPath(), "012345".getBytes(StandardCharsets.UTF_8));
+            String path = "/api/media?path=" + enc(name);
+            Response full = request("GET", path, "", "");
+            assertEquals(name, 200, full.status());
+            assertEquals(name, "012345", full.text());
+            assertTrue(name + " header: " + full.header, full.header.contains("Content-Type: " + mime));
+            assertTrue(name + " header: " + full.header, full.header.contains("Content-Disposition: inline"));
+            assertTrue(name + " header: " + full.header, full.header.contains("Accept-Ranges: bytes"));
+            Response range = request("GET", path, "", "Range: bytes=1-3\r\n");
+            assertEquals(name, 206, range.status());
+            assertEquals(name, "123", range.text());
+            assertTrue(name + " header: " + range.header, range.header.contains("Content-Range: bytes 1-3/6"));
+            Response file = request("GET", "/api/file?path=" + enc(name), "", "");
+            assertEquals(name, 200, file.status());
+            assertTrue(name + " header: " + file.header, file.header.contains("Content-Type: " + mime));
+            assertTrue(name + " header: " + file.header, file.header.contains("Content-Disposition: inline"));
+        }
+        Files.write(new File(root, "notes.bin").toPath(), new byte[]{1, 2, 3});
+        assertEquals(415, request("GET", "/api/media?path=notes.bin", "", "").status());
+    }
     @Test public void svgMediaSupportsPreviewWithAnIsolatedPolicy() throws Exception {
         String svg = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 120 80\"><rect width=\"120\" height=\"80\" fill=\"red\"/></svg>";
         Files.write(new File(root, "drawing.SVG").toPath(), svg.getBytes(StandardCharsets.UTF_8));
@@ -887,6 +931,43 @@ public class HttpFileServerTest {
         assertTrue(entry(nested.text(), "a.txt").contains("\"children\":0"));
         assertTrue(entry(nested.text(), "sub").contains("\"children\":0"));
         assertFalse(nested.text().contains("ftpshare-upload"));
+    }
+    @Test public void deferredListingLoadsChildCountsOnDemand() throws Exception {
+        assertTrue(new File(root, "dir/sub").mkdirs());
+        Files.write(new File(root, "dir/a.txt").toPath(), new byte[]{1});
+        Files.write(new File(root, "dir/.ftpshare-upload-temp.tmp").toPath(), new byte[]{1});
+        Files.write(new File(root, ".ftpshare-upload-root.tmp").toPath(), new byte[]{1});
+        Files.write(new File(root, "note.txt").toPath(), new byte[]{1});
+        assertTrue(new File(root, "empty").mkdirs());
+
+        Response deferred = request("GET", "/api/list?counts=0", "", "");
+        assertEquals(200, deferred.status());
+        assertTrue(entry(deferred.text(), "dir").contains("\"children\":null"));
+        assertTrue(entry(deferred.text(), "empty").contains("\"children\":null"));
+        assertTrue(entry(deferred.text(), "note.txt").contains("\"children\":0"));
+        assertFalse(deferred.text().contains("ftpshare-upload"));
+
+        // The deferred cache entry must not replace the backwards-compatible default.
+        Response full = request("GET", "/api/list", "", "");
+        assertTrue(entry(full.text(), "dir").contains("\"children\":2"));
+        assertTrue(entry(full.text(), "empty").contains("\"children\":0"));
+
+        Response count = request("GET", "/api/count?path=dir", "", "");
+        assertEquals(200, count.status());
+        assertEquals("{\"count\":2}", count.text());
+        assertEquals("{\"count\":0}", request("GET", "/api/count?path=empty", "", "").text());
+        assertEquals(404, request("GET", "/api/count?path=note.txt", "", "").status());
+        assertEquals(400, request("GET", "/api/count?path=..%2Foutside", "", "").status());
+        assertEquals(400, request("GET", "/api/count?path=.ftpshare-upload-root.tmp", "", "").status());
+
+        // Counts are read on demand and remain available without content permissions.
+        permissions = 0;
+        Files.write(new File(root, "dir/fresh.txt").toPath(), new byte[]{1});
+        Response refreshed = request("GET", "/api/count?path=dir", "", "");
+        assertEquals(200, refreshed.status());
+        assertEquals("{\"count\":3}", refreshed.text());
+        anonymous = false;
+        assertEquals(401, request("GET", "/api/count?path=dir", "", "").status());
     }
     @Test public void listCacheRefreshesOnApiAndExternalChanges() throws Exception {
         assertTrue(new File(root, "parent").mkdirs());
@@ -1212,5 +1293,45 @@ public class HttpFileServerTest {
         assertEquals(200, favicon.status());
         assertTrue(favicon.header.contains("Content-Type: image/x-icon"));
         assertEquals(4, favicon.body.length);
+    }
+    @Test public void webSettingsAreValidatedAndIsolatedPerUser() throws Exception {
+        Response initial = request("GET", "/api/list", "", "");
+        assertTrue(initial.text().contains("\"webSettings\":{\"folderSorts\":[]}"));
+        assertTrue(initial.text().contains("\"documentPreviewEnabled\":true"));
+        Response saved = post("/api/settings", "key=theme&value=dark");
+        assertEquals(200, saved.status());
+        assertTrue(saved.text().contains("\"theme\":\"dark\""));
+        assertEquals(200, post("/api/settings", "key=accentColor&value=purple").status());
+        assertEquals(200, post("/api/settings", "key=language&value=en").status());
+        assertEquals(200, post("/api/settings", "key=previewMode&value=current").status());
+        assertEquals(200, post("/api/settings", "key=view&value=grid").status());
+        assertEquals(200, post("/api/settings", "key=columns&value=" + enc("{\"name\":420,\"size\":210,\"type\":180,\"modified\":230}")).status());
+        assertEquals(200, post("/api/settings", "key=folderSort&path=&sort=name&direction=asc").status());
+        assertEquals(200, post("/api/settings", "key=folderSort&path=" + enc("相册/2026") + "&sort=size&direction=desc").status());
+        Response guest = request("GET", "/api/settings", "", "");
+        assertTrue(guest.text().contains("\"accentColor\":\"purple\""));
+        assertTrue(guest.text().contains("\"path\":\"相册/2026\",\"sort\":\"size\",\"direction\":\"desc\""));
+        anonymous = false;
+        assertEquals(401, request("GET", "/api/settings", "", "").status());
+        Response login = post("/api/login", loginForm("alice", "secret"));
+        String cookie = login.header.split("Set-Cookie: ")[1].split(";")[0];
+        Response alice = request("GET", "/api/settings", "", "Cookie: " + cookie + "\r\n");
+        assertEquals(200, alice.status());
+        assertFalse(alice.text().contains("purple"));
+        assertTrue(alice.text().contains("\"folderSorts\":[]"));
+        assertEquals(200, request("POST", "/api/settings", "key=theme&value=light", "X-FTPShare: 1\r\nCookie: " + cookie + "\r\n").status());
+        assertTrue(request("GET", "/api/settings", "", "Cookie: " + cookie + "\r\n").text().contains("\"theme\":\"light\""));
+        assertEquals("dark", webSettingsStore.get("guest").contains("\"theme\":\"dark\"") ? "dark" : "missing");
+        String authenticated = "X-FTPShare: 1\r\nCookie: " + cookie + "\r\n";
+        assertEquals(400, request("POST", "/api/settings", "key=unknown&value=1", authenticated).status());
+        assertEquals(400, request("POST", "/api/settings", "key=theme&value=sepia", authenticated).status());
+        assertEquals(400, request("POST", "/api/settings", "key=folderSort&path=a&sort=random&direction=asc", authenticated).status());
+        assertEquals(413, request("POST", "/api/settings", "key=columns&value=" + repeat('x', 17000), authenticated).status());
+        documentPreview = false;
+        Response disabled = request("GET", "/api/settings", "", "Cookie: " + cookie + "\r\n");
+        assertEquals(200, disabled.status());
+        Response list = request("GET", "/api/list", "", "Cookie: " + cookie + "\r\n");
+        assertTrue(list.text().contains("\"documentPreview\":false"));
+        assertTrue(list.text().contains("\"documentPreviewEnabled\":false"));
     }
 }

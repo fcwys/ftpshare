@@ -5,6 +5,7 @@
     android:layout_height="wrap_content"
     android:layout_marginLeft="25dp"
     android:layout_marginRight="25dp"
+    android:paddingBottom="12dp"
     android:background="@color/color_dialog_background"
     android:orientation="vertical">
 

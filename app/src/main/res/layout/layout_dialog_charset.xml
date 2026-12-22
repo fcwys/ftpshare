@@ -18,6 +18,7 @@
 
     <RadioButton
         android:id="@+id/charset_selection_utf"
+        style="@style/DialogRadioButton"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_marginLeft="16dp"
@@ -27,6 +28,7 @@
 
     <RadioButton
         android:id="@+id/charset_selection_gbk"
+        style="@style/DialogRadioButton"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_marginLeft="16dp"

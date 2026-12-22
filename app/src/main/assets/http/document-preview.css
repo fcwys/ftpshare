@@ -1,6 +1,18 @@
 * { box-sizing: border-box; }
-html { --page: #f3f4f6; --bar: #fff; --ink: #202124; --muted: #5c6d82; --border: #dfe3e8; --group: #f5f6f8; --accent: #245fc7; color-scheme: light; }
-html[data-theme="dark"] { --page: #171c24; --bar: #202733; --ink: #edf2fa; --muted: #b5c1d2; --border: #3c4758; --group: #2c3543; --accent: #92b9ff; color-scheme: dark; }
+html { --page: #f3f4f6; --bar: #fff; --ink: #202124; --muted: #5c6d82; --border: #dfe3e8; --group: #f5f6f8; --accent: #007aff; color-scheme: light; }
+html[data-accent="purple"] { --accent: #953d96; }
+html[data-accent="pink"] { --accent: #f74f9e; }
+html[data-accent="red"] { --accent: #e1393e; }
+html[data-accent="orange"] { --accent: #f7821c; }
+html[data-accent="yellow"] { --accent: #f1b300; }
+html[data-accent="green"] { --accent: #63b947; }
+html[data-theme="dark"] { --page: #171c24; --bar: #202733; --ink: #edf2fa; --muted: #b5c1d2; --border: #3c4758; --group: #2c3543; --accent: #2997ff; color-scheme: dark; }
+html[data-theme="dark"][data-accent="purple"] { --accent: #a550a7; }
+html[data-theme="dark"][data-accent="pink"] { --accent: #f84f9f; }
+html[data-theme="dark"][data-accent="red"] { --accent: #ff5257; }
+html[data-theme="dark"][data-accent="orange"] { --accent: #f78219; }
+html[data-theme="dark"][data-accent="yellow"] { --accent: #ffc606; }
+html[data-theme="dark"][data-accent="green"] { --accent: #62ba47; }
 html, body { margin: 0; width: 100%; height: 100%; font: 14px system-ui, sans-serif; color: var(--ink); background: var(--page); }
 body { display: flex; flex-direction: column; }
 #preview-toolbar { display: flex; flex: none; align-items: center; gap: 8px; height: 40px; padding: 3px 8px; background: var(--bar); border-bottom: 1px solid var(--border); }
@@ -9,7 +21,7 @@ body { display: flex; flex-direction: column; }
 #preview-tools > * { flex: none; }
 #code-summary { color: var(--muted); font-size: 12px; white-space: nowrap; }
 #preview-toolbar button, #download { display: inline-flex; align-items: center; justify-content: center; min-width: 28px; height: 28px; padding: 0 6px; border: 0; border-radius: 6px; font: 600 14px/1 system-ui, sans-serif; color: var(--muted); background: transparent; text-decoration: none; white-space: nowrap; cursor: pointer; }
-#preview-toolbar button:hover:not(:disabled), #download:hover { background: var(--group); color: var(--accent); }
+#preview-toolbar button:hover:not(:disabled), #download:hover { background: var(--group); background: color-mix(in srgb, var(--accent) 12%, transparent); color: var(--accent); }
 #preview-toolbar button:disabled { opacity: .4; cursor: default; }
 #preview-toolbar :focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .tool-group { display: flex; flex: none; align-items: center; gap: 2px; margin: 0; padding: 1px 3px; border: 1px solid var(--border); border-radius: 16px; background: var(--group); }
@@ -21,7 +33,21 @@ body { display: flex; flex-direction: column; }
 #pdf-pages span, #pdf-angle { min-width: 32px; text-align: center; white-space: nowrap; font-variant-numeric: tabular-nums; color: var(--muted); }
 #pdf-sidebar[aria-pressed="true"] { color: var(--accent); background: var(--group); }
 #preview-toolbar svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
-#preview-toolbar #close { flex: none; width: 28px; padding: 0; font: 24px/1 system-ui; color: var(--ink); }
+#preview-toolbar #close, #preview-toolbar #maximize { flex: none; width: 28px; padding: 0; color: var(--ink); }
+#preview-toolbar #close { font: 24px/1 system-ui; }
+/* The iframe's native toolbar is also the current-page dialog title bar. */
+html[data-embedded] #preview-toolbar { gap: 6px; padding: 3px 6px; cursor: grab; user-select: none; -webkit-user-select: none; touch-action: none; }
+html[data-embedded] #preview-toolbar :is(button, a, input, select, textarea, label) { cursor: pointer; touch-action: auto; }
+html[data-embedded][data-dragging] #preview-toolbar { cursor: grabbing; }
+/* Keep the theme, maximize and close controls pinned at the 70% dialog width.
+   The filename and document tools share the remaining room; only the tools
+   themselves scroll when a very narrow desktop dialog cannot fit them. */
+html[data-embedded] #filename { flex: 1 1 0; min-width: 70px; }
+html[data-embedded] #preview-tools { gap: 6px; }
+html[data-embedded] #document-theme { flex: none; }
+/* Hovering any toolbar label or control follows the theme chosen in FTP Share. */
+#preview-toolbar :is(strong, span, output, input, button, a):hover:not(:disabled) { color: var(--accent); }
+#preview-toolbar #close:hover, #preview-toolbar #maximize:hover { color: var(--accent); }
 #preview-toolbar [hidden] { display: none; }
 #message { margin: 0; padding: 10px 16px; background: #fff8dd; overflow-wrap: anywhere; }
 #message[hidden] { display: none; }
@@ -29,6 +55,7 @@ body { display: flex; flex-direction: column; }
 #viewer { flex: 1; min-height: 0; overflow: hidden; }
 @media (max-width: 640px) {
   #preview-toolbar { gap: 6px; padding: 3px 6px; }
+  html[data-embedded][data-host-mobile="true"] #maximize { display: none !important; }
   #filename { flex: 0 1 96px; }
   #preview-tools { flex: 1; }
   #search-query { width: 110px; }

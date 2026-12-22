@@ -11,6 +11,7 @@ import androidx.appcompat.widget.SwitchCompat;
 import com.github.ghmxr.ftpshare.R;
 import com.github.ghmxr.ftpshare.http.*;
 import com.github.ghmxr.ftpshare.services.HttpService;
+import com.github.ghmxr.ftpshare.ui.RadioSelectionDialog;
 import com.github.ghmxr.ftpshare.utils.*;
 
 /** Independent HTTP configuration and account editor, available directly from the bottom bar. */
@@ -42,10 +43,13 @@ public final class HttpFragment extends Fragment {
         row(content, getString(R.string.http_allowed_networks), settings.networks().isEmpty() ? getString(R.string.http_all_networks) : settings.networks(), null,
                 () -> editSetting(getString(R.string.http_allowed_networks), "networks", settings.networks(), false));
         row(content, getString(R.string.http_default_view), settings.defaultView().equals("grid") ? getString(R.string.http_view_grid) : getString(R.string.http_view_list), null,
-                () -> new AlertDialog.Builder(requireContext()).setTitle(R.string.http_default_view)
-                        .setSingleChoiceItems(new String[]{getString(R.string.http_view_list), getString(R.string.http_view_grid)}, settings.defaultView().equals("grid") ? 1 : 0, (dialog, which) -> {
-                            stopForChange(); settings.prefs.edit().putString("view", which == 1 ? "grid" : "list").apply(); dialog.dismiss(); rebuild();
-                        }).setNegativeButton(R.string.dialog_button_cancel, null).show());
+                () -> new RadioSelectionDialog<>(requireContext(), getString(R.string.http_default_view),
+                        new String[]{getString(R.string.http_view_list), getString(R.string.http_view_grid)},
+                        new String[]{"list", "grid"},
+                        "grid".equals(settings.defaultView()) ? "grid" : "list",
+                        (selection, value) -> {
+                            stopForChange(); settings.prefs.edit().putString("view", value).apply(); rebuild();
+                        }).show());
         long uploadBytes = settings.maxUploadBytes();
         java.text.NumberFormat sizeFormat = java.text.NumberFormat.getNumberInstance(java.util.Locale.getDefault());
         sizeFormat.setMaximumFractionDigits(2);
@@ -137,9 +141,7 @@ public final class HttpFragment extends Fragment {
                 .setNegativeButton(R.string.dialog_button_cancel, null).create();
         dialog.setOnShowListener(d -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
             try {
-                java.math.BigDecimal value = new java.math.BigDecimal(input.getText().toString().trim());
-                if (value.signum() < 0 || value.scale() > 3) throw new IllegalArgumentException();
-                long bytes = value.movePointRight(9).longValueExact();
+                long bytes = HttpSettings.parseUploadLimitBytes(input.getText().toString());
                 stopForChange(); settings.prefs.edit().putLong("upload_limit_bytes", bytes).remove("upload_limit_mib").apply();
                 dialog.dismiss(); rebuild();
             } catch (IllegalArgumentException | ArithmeticException e) { input.setError(getString(R.string.http_upload_limit_invalid)); }
