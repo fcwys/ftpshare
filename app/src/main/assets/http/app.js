@@ -523,6 +523,8 @@ let folderSorts = new Map();
 let webSettingsOwner = null;
 let webSettingsSerialized = null;
 let webSettingsSaveQueue = Promise.resolve();
+// Desktop sidebar preference known to the server; mobile layouts never read or overwrite it.
+let sidebarSavedCollapsed = false;
 function normalizeFolderKey(path) { return String(path || '').replace(/^\/+|\/+$/g, ''); }
 function storedColumns(raw) {
   const widths = Object.assign({}, DEFAULT_COLUMNS);
@@ -584,8 +586,9 @@ function applyWebSettings(data) {
     while (folderSorts.size > FOLDER_SORT_LIMIT) folderSorts.delete(folderSorts.keys().next().value);
   }
   applyFolderSort(current);
-  const collapsed = raw.sidebarCollapsed === undefined ? matchMedia('(max-width:720px)').matches : raw.sidebarCollapsed === 'true';
-  applyTheme(); applyColumnWidths(); applySize(); updateViewButton(); collapseSidebar(collapsed, false);
+  sidebarSavedCollapsed = raw.sidebarCollapsed === 'true';
+  // Mobile layouts always start collapsed; only desktop layouts restore the saved sidebar preference.
+  applyTheme(); applyColumnWidths(); applySize(); updateViewButton(); collapseSidebar(mobileSidebarLayout() || sidebarSavedCollapsed, false);
   applyLanguage(false);
   if (user) { updateMenuStates(); render(); }
 }
@@ -1525,6 +1528,8 @@ for (const button of $$('#blank-menu > button:not(#blank-view)')) {
 
 /* 文件夹/面包屑/侧栏空白区右键 */
 document.querySelector('main').addEventListener('contextmenu', event => {
+  // 媒体预览层保留浏览器原生右键菜单（复制图片、另存为等），不显示文件列表的空白菜单。
+  if (event.target.closest('#media-preview')) return;
   if (event.target.closest('.file-row,header,nav,#table-head,.popover,dialog,input')) return;
   event.preventDefault(); showBlankMenu(event.clientX, event.clientY);
 });
@@ -1603,13 +1608,17 @@ $('collapse-sidebar').onclick = event => { event.stopPropagation(); collapseSide
 $('sidebar-settings').onclick = () => showSettings();
 $('sidebar-login').onclick = () => showLogin(!user);
 $('logout-button').onclick = async () => { try { await api('/api/logout', { method: 'POST', body: '' }); invalidateListCache(); webSettingsOwner = null; webSettingsSerialized = null; clipboard = null; toast(t('已退出登录')); updateDirectoryUrl(''); await navigate('', { force: true, history: 'replace' }); } catch (error) { toast(error.message); } };
+function mobileSidebarLayout() { return matchMedia('(max-width:768px)').matches; }
 function collapseSidebar(collapsed, persist = true) {
   document.body.classList.toggle('sidebar-collapsed', collapsed); $('expand-sidebar').hidden = !collapsed;
-  if (persist) saveWebSetting('sidebarCollapsed', !!collapsed); closeMenus();
+  // Opening or closing the drawer on mobile is temporary and must not change the saved desktop preference.
+  if (persist && !mobileSidebarLayout()) { sidebarSavedCollapsed = !!collapsed; saveWebSetting('sidebarCollapsed', !!collapsed); }
+  closeMenus();
 }
-collapseSidebar(matchMedia('(max-width:720px)').matches, false);
-const smallScreen = matchMedia('(max-width:720px)'); smallScreen.addEventListener('change', event => { if (event.matches) collapseSidebar(true); });
-document.addEventListener('click', event => { if (matchMedia('(max-width:768px)').matches && !document.body.classList.contains('sidebar-collapsed') && !event.target.closest('aside') && !event.target.closest('#expand-sidebar')) collapseSidebar(true); });
+collapseSidebar(mobileSidebarLayout(), false);
+const smallScreen = matchMedia('(max-width:768px)');
+smallScreen.addEventListener('change', event => { collapseSidebar(event.matches || sidebarSavedCollapsed, false); });
+document.addEventListener('click', event => { if (mobileSidebarLayout() && !document.body.classList.contains('sidebar-collapsed') && !event.target.closest('aside') && !event.target.closest('#expand-sidebar')) collapseSidebar(true); });
 
 /* 图标尺寸 */
 $('icon-size').addEventListener('input', event => { const index = Number(event.target.value); if (mode === 'grid') { gridSizeIndex = index; saveWebSetting('gridSizeIndex', index); } else { listSizeIndex = index; saveWebSetting('listSizeIndex', index); } applySize(); });
@@ -2211,6 +2220,7 @@ let previewPending = null, previewCommitFrame = 0;
 let previewPointers = new Map(), previewGesture = null, previewFit = { width: 0, height: 0 }, previewNatural = { width: 0, height: 0 };
 let previewOpenSource = null, previewOpenTimer = null, previewTransitionTimer = null;
 let filmstripFrame = 0, filmstripCurrent = null;
+let filmstripScrollTimer = 0, filmstripProgrammaticUntil = 0, filmstripPointerActive = false, filmstripUserScrolled = false;
 const filmstripSizes = new Map(), previewAspects = new WeakMap();
 function previewFile() { return previewItems[previewIndex]; }
 function previewImage() { const node = $('preview-media').querySelector('img:not(.preview-thumb)'); return node; }
@@ -2224,8 +2234,13 @@ function previewSourceRect(file) {
   return { left: rect.left, top: rect.top, width: rect.width, height: rect.height };
 }
 function previewSlideAnimation(direction) {
-  if (matchMedia('(prefers-reduced-motion:reduce)').matches) return;
-  try { $('preview-media').animate([{ opacity: .94 }, { opacity: 1 }], { duration: 120, easing: 'ease-out' }); } catch (_) {}
+  // Reduced-motion users still get a short cross-fade, but without the sliding movement.
+  const reduced = matchMedia('(prefers-reduced-motion:reduce)').matches;
+  const shift = reduced ? 0 : direction > 0 ? 56 : direction < 0 ? -56 : 0;
+  try { $('preview-media').animate([
+    { opacity: reduced ? .55 : .25, transform: reduced ? 'translate(0px,0px) scale(1)' : 'translate(' + shift + 'px,0) scale(.98)' },
+    { opacity: 1, transform: 'translate(0px,0px) scale(1)' }
+  ], { duration: reduced ? 140 : 280, easing: 'cubic-bezier(.2,.8,.25,1)' }); } catch (_) {}
 }
 function releasePreviewMedia(element) {
   if (!element) return;
@@ -2253,7 +2268,7 @@ function previewOpenAnimation(source, generation) {
 }
 function openPreview(file) {
   if (!can('download')) { toast(t('拒绝访问')); return; }
-  if (matchMedia('(max-width:768px)').matches) collapseSidebar(true, false);
+  if (mobileSidebarLayout()) collapseSidebar(true, false);
   closeMenus(); previewReturnFocus = document.activeElement;
   previewItems = visibleEntries.filter(item => mediaKind(item)); previewIndex = previewItems.findIndex(item => entryKey(item) === entryKey(file));
   if (previewIndex < 0) return;
@@ -2266,6 +2281,7 @@ function openPreview(file) {
 }
 function closePreview() {
   ++previewGeneration; clearTimeout(previewLoadingTimer); clearTimeout(previewOpenTimer); clearTimeout(previewTransitionTimer); cancelAnimationFrame(filmstripFrame); filmstripFrame = 0;
+  clearTimeout(filmstripScrollTimer); filmstripScrollTimer = 0; filmstripProgrammaticUntil = 0; filmstripPointerActive = false; filmstripUserScrolled = false;
   cancelPendingPreview(); releasePreviewMedia(previewVideo());
   delete $('preview-media').dataset.loading;
   $('preview-media').replaceChildren(); $('preview-media').style.transition = ''; $('preview-media').style.transform = 'none';
@@ -2368,18 +2384,28 @@ function showPreview(index, opening = false, direction = 0) {
   if (filmstripCurrent) { filmstripCurrent.classList.remove('current'); filmstripCurrent.setAttribute('aria-current', 'false'); }
   filmstripCurrent = $('preview-strip').children[index];
   if (filmstripCurrent) { filmstripCurrent.classList.add('current'); filmstripCurrent.setAttribute('aria-current', 'true'); }
-  updateFilmstripWidth(!opening);
+  updateFilmstripWidth(!opening, direction);
 }
-function updateFilmstripWidth(animate = false) {
+function updateFilmstripWidth(animate = false, direction = 0) {
   cancelAnimationFrame(filmstripFrame); filmstripFrame = 0;
   const strip = $('preview-strip'), active = strip.children[previewIndex];
   if (!active || strip.hidden || $('media-preview').hidden) return;
-  const coarse = matchMedia('(pointer:coarse), (max-width:768px)').matches, height = coarse ? 60 : 100, base = coarse ? 35 : 40;
+  const coarse = matchMedia('(pointer:coarse), (max-width:768px)').matches, height = coarse ? 48 : 72, base = coarse ? 28 : 32;
   const aspect = previewAspects.get(previewFile());
-  const width = Number.isFinite(aspect) && aspect > 0 ? Math.max(base, Math.min(height * 2, height * aspect)) : base;
-  if (!filmstripSizes.has(active)) filmstripSizes.set(active, {index:previewIndex,width:base,margin:0});
-  const changes = Array.from(filmstripSizes, ([button,state]) => ({button,state,fromWidth:state.width,fromMargin:state.margin,width:button===active?width:base,margin:button===active?8:0}));
-  const startScroll = strip.scrollLeft, duration = animate && !matchMedia('(prefers-reduced-motion:reduce)').matches ? 240 : 0, started = performance.now();
+  const aspectWidth = Number.isFinite(aspect) && aspect > 0 ? height * aspect : 0;
+  // Always leave room to grow so every left/right switch visibly widens the new current thumbnail.
+  const width = Math.max(base * 2, Math.min(height * 2, aspectWidth));
+  if (direction) {
+    // Restart the incoming current thumbnail from its narrow default, along the switch direction.
+    filmstripSizes.set(active, {index:previewIndex,width:base,margin:0});
+    active.style.width = base+'px'; active.style.margin = '0 0px';
+  } else if (!filmstripSizes.has(active)) filmstripSizes.set(active, {index:previewIndex,width:base,margin:0});
+  const changes = Array.from(filmstripSizes, ([button,state]) => ({button,state,fromWidth:state.width,fromMargin:state.margin,width:button===active?width:base,margin:button===active?6:0}));
+  const startScroll = strip.scrollLeft, targetScroll = Math.max(0, previewIndex*base+6+(width-base)/2);
+  // The widening current thumbnail is the selection feedback, so it always animates; reduced motion just shortens it.
+  const duration = animate ? (matchMedia('(prefers-reduced-motion:reduce)').matches ? 150 : 240) : 0, started = performance.now();
+  // Scroll events caused by this programmatic centering must not be mistaken for a user swipe.
+  filmstripProgrammaticUntil = started + duration + 150;
   const frame = now => {
     const progress = duration ? Math.min(1,(now-started)/duration) : 1, eased = 1-Math.pow(1-progress,3);
     for (const change of changes) {
@@ -2387,20 +2413,55 @@ function updateFilmstripWidth(animate = false) {
       change.state.margin = change.fromMargin+(change.margin-change.fromMargin)*eased;
       change.button.style.width = change.state.width+'px'; change.button.style.margin = '0 '+change.state.margin+'px';
     }
-    strip.scrollLeft = startScroll+(filmstripOffset(base)-startScroll)*eased;
+    strip.scrollLeft = startScroll+(targetScroll-startScroll)*eased;
     if (progress<1) filmstripFrame=requestAnimationFrame(frame);
     else { filmstripFrame=0; for (const change of changes) if (change.button!==active) {change.button.style.width='';change.button.style.margin='';filmstripSizes.delete(change.button);} }
   };
   if (duration) filmstripFrame=requestAnimationFrame(frame); else frame(started);
 }
-function filmstripOffset(base) {
-  let left=previewIndex*base;
-  for (const state of filmstripSizes.values()) {
-    if (state.index<previewIndex) left+=state.width-base+state.margin*2;
-    else if (state.index===previewIndex) left+=state.margin+(state.width-base)/2;
+function filmstripNearestIndex() {
+  const strip = $('preview-strip'), rect = strip.getBoundingClientRect(), center = rect.left + rect.width / 2;
+  let nearest = previewIndex, closest = Infinity;
+  for (let index = 0; index < strip.children.length; index++) {
+    const box = strip.children[index].getBoundingClientRect(), offset = Math.abs((box.left + box.right) / 2 - center);
+    if (offset < closest) { closest = offset; nearest = index; }
   }
-  return Math.max(0,left);
+  return nearest;
 }
+// After the filmstrip stops scrolling, the thumbnail under the center indicator becomes the current one.
+function scheduleFilmstripCenterSelect() {
+  clearTimeout(filmstripScrollTimer);
+  filmstripScrollTimer = setTimeout(() => {
+    filmstripScrollTimer = 0;
+    const strip = $('preview-strip');
+    if (filmstripPointerActive || performance.now() < filmstripProgrammaticUntil || strip.hidden || !strip.clientWidth || $('media-preview').hidden || !strip.children.length) return;
+    filmstripUserScrolled = false;
+    const nearest = filmstripNearestIndex();
+    if (nearest !== previewIndex) showPreview(nearest, false, nearest > previewIndex ? 1 : -1);
+    else updateFilmstripWidth(true);
+  }, 100);
+}
+$('preview-strip').addEventListener('scroll', () => {
+  if (filmstripPointerActive) {
+    filmstripUserScrolled = true;
+    if (filmstripFrame) { cancelAnimationFrame(filmstripFrame); filmstripFrame = 0; }
+    filmstripProgrammaticUntil = 0;
+  } else if (performance.now() < filmstripProgrammaticUntil) return;
+  else filmstripUserScrolled = true;
+  if (!filmstripPointerActive) scheduleFilmstripCenterSelect();
+}, { passive: true });
+$('preview-strip').addEventListener('pointerdown', event => { if (event.pointerType !== 'mouse' || event.button === 0) filmstripPointerActive = true; });
+function releaseFilmstripPointer(event) {
+  if (!filmstripPointerActive) return;
+  filmstripPointerActive = false;
+  if (event && event.type === 'pointercancel') {
+    if (filmstripFrame) { cancelAnimationFrame(filmstripFrame); filmstripFrame = 0; }
+    filmstripProgrammaticUntil = 0;
+  }
+  if (filmstripUserScrolled) scheduleFilmstripCenterSelect();
+}
+window.addEventListener('pointerup', releaseFilmstripPointer, true);
+window.addEventListener('pointercancel', releaseFilmstripPointer, true);
 function centerFilmstrip() { updateFilmstripWidth(false); }
 function renderFilmstrip() {
   $('preview-strip').replaceChildren(); filmstripSizes.clear(); filmstripCurrent=null;

@@ -749,3 +749,293 @@ test('popover opening animation only fades so menu icons stay anchored', () => {
   assert.equal(keyframes[2], 'opacity:1');
   assert.equal(/transform|translate|scale/.test(keyframes[1] + keyframes[2]), false);
 });
+
+test('sidebar stays collapsed on mobile regardless of saved settings and keeps the desktop preference', () => {
+  const classes = new Set();
+  let mobile = true, resizeListener = null;
+  const savedSettings = [];
+  const expandButton = { hidden: false };
+  const matchMedia = query => ({
+    matches: mobile && query.replace(/\s/g, '') === '(max-width:768px)',
+    addEventListener(type, callback) { if (type === 'change') resizeListener = callback; }
+  });
+  const context = vm.createContext({
+    sidebarSavedCollapsed: false,
+    THEME_VALUES: ['system', 'light', 'dark'],
+    ACCENT_VALUES: ['blue', 'purple', 'pink', 'red', 'orange', 'yellow', 'green'],
+    SORT_KEYS: ['name', 'size', 'type', 'modified'], SORT_DIRECTIONS: ['asc', 'desc'],
+    current: '', user: null,
+    document: {
+      body: { classList: { toggle(name, on) { if (on) classes.add(name); else classes.delete(name); }, contains: name => classes.has(name) } },
+      addEventListener() {}
+    },
+    matchMedia, $: id => id === 'expand-sidebar' ? expandButton : null,
+    storedColumns: () => ({}), applyFolderSort() {}, applyTheme() {}, applyColumnWidths() {}, applySize() {},
+    updateViewButton() {}, applyLanguage() {}, updateMenuStates() {}, render() {},
+    saveWebSetting: (key, value) => { savedSettings.push([key, value]); }, closeMenus() {}
+  });
+  const sidebarStart = source.indexOf('function mobileSidebarLayout()');
+  vm.runInContext(source.slice(sidebarStart, source.indexOf('/* 图标尺寸 */', sidebarStart)), context);
+  const applyStart = source.indexOf('function applyWebSettings(data)');
+  vm.runInContext(source.slice(applyStart, source.indexOf('\nfunction setDisconnected(', applyStart)), context);
+  const applySettings = settings => vm.runInContext('applyWebSettings(' + JSON.stringify({ webSettings: settings }) + ')', context);
+  const collapsed = () => classes.has('sidebar-collapsed');
+  const toggle = open => vm.runInContext('collapseSidebar(' + !open + ')', context);
+
+  // Mobile ignores every saved desktop value, including an explicitly expanded sidebar.
+  for (const saved of ['false', 'true', undefined]) {
+    classes.clear();
+    applySettings(saved === undefined ? {} : { sidebarCollapsed: saved });
+    assert.equal(collapsed(), true, 'saved=' + saved);
+    assert.equal(expandButton.hidden, false);
+  }
+  // Mobile drawer toggles are temporary and never written to saved preferences.
+  toggle(true);
+  assert.equal(collapsed(), false);
+  assert.equal(expandButton.hidden, true);
+  assert.deepEqual(savedSettings, []);
+  toggle(false);
+  assert.equal(collapsed(), true);
+  assert.deepEqual(savedSettings, []);
+
+  // Desktop still restores and saves its own preference.
+  mobile = false;
+  applySettings({ sidebarCollapsed: 'true' });
+  assert.equal(collapsed(), true);
+  assert.deepEqual(savedSettings, []);
+  toggle(true);
+  assert.equal(collapsed(), false);
+  assert.deepEqual(savedSettings, [['sidebarCollapsed', false]]);
+
+  // Shrinking to mobile collapses without overwriting the saved desktop value...
+  mobile = true; resizeListener({ matches: true });
+  assert.equal(collapsed(), true);
+  toggle(true);
+  assert.equal(collapsed(), false);
+  assert.deepEqual(savedSettings, [['sidebarCollapsed', false]]);
+  // ...and widening the window restores that saved desktop value.
+  mobile = false; resizeListener({ matches: false });
+  assert.equal(collapsed(), false);
+
+  // A saved collapsed preference also applies on desktop; mobile expansion still stays temporary.
+  toggle(false);
+  assert.deepEqual(savedSettings.at(-1), ['sidebarCollapsed', true]);
+  mobile = true; resizeListener({ matches: true });
+  toggle(true);
+  assert.equal(collapsed(), false);
+  assert.equal(savedSettings.length, 2);
+  mobile = false; resizeListener({ matches: false });
+  assert.equal(collapsed(), true);
+});
+
+test('media preview keeps the browser native context menu instead of the file-area blank menu', () => {
+  let contextHandler = null;
+  const main = { addEventListener(type, handler) { assert.equal(type, 'contextmenu'); contextHandler = handler; } };
+  let blankMenus = 0;
+  const context = vm.createContext({
+    document: { querySelector(selector) { assert.equal(selector, 'main'); return main; } },
+    showBlankMenu() { blankMenus++; }
+  });
+  const start = source.indexOf('/* 文件夹/面包屑/侧栏空白区右键 */');
+  vm.runInContext(source.slice(start, source.indexOf("$('table-head').addEventListener('contextmenu'", start)), context);
+  assert.equal(typeof contextHandler, 'function');
+  // closest() matches one of the comma-separated selectors; ancestors are listed explicitly.
+  const targetInside = (...ancestors) => ({
+    closest(selectors) {
+      return selectors.split(',').some(selector => ancestors.includes(selector.trim())) ? {} : null;
+    }
+  });
+  const rightClick = target => {
+    let prevented = false;
+    contextHandler({ target, clientX: 12, clientY: 34, preventDefault() { prevented = true; } });
+    return prevented;
+  };
+
+  // Images, videos and the preview backdrop/toolbar are inside #media-preview: leave the native menu alone.
+  for (const ancestors of [['#media-preview'], ['#media-preview', '.preview-toolbar']]) {
+    assert.equal(rightClick(targetInside(...ancestors)), false);
+  }
+  assert.equal(blankMenus, 0);
+
+  // The file list background still gets the custom blank menu.
+  assert.equal(rightClick(targetInside()), true);
+  assert.equal(blankMenus, 1);
+
+  // Existing exclusions keep their behavior.
+  assert.equal(rightClick(targetInside('.file-row')), false);
+  assert.equal(rightClick(targetInside('.popover')), false);
+  assert.equal(blankMenus, 1);
+});
+
+test('preview filmstrip keeps the indicator clear and widens the current thumbnail in the switch direction', () => {
+  const css = fs.readFileSync(path.join(__dirname, '../app/src/main/assets/http/style.css'), 'utf8').replace(/\r\n/g, '\n');
+  const stripRules = [...css.matchAll(/#preview-strip\{([^}]*)\}/g)].map(match => match[1]).filter(rule => /padding:/.test(rule));
+  assert.equal(stripRules.length, 3);
+  const arrow = stripRules[0].match(/background:var\(--strip-arrow\) center (\d+)px \/ (\d+)px (\d+)px/);
+  assert.ok(arrow, 'strip arrow background rule');
+  const arrowBottom = Number(arrow[1]) + Number(arrow[3]);
+  for (const rule of stripRules) {
+    const paddingTop = rule.match(/padding:(\d+)px 0 /);
+    assert.ok(paddingTop, rule);
+    assert.ok(Number(paddingTop[1]) >= arrowBottom + 1, 'thumbnails must start below the indicator: ' + rule);
+  }
+
+  const button = () => ({ style: {}, classList: { add() {}, remove() {} }, setAttribute() {} });
+  const buttons = [button(), button(), button()];
+  const strip = { hidden: false, children: buttons, scrollLeft: 0 };
+  let now = 0, queue = [], nextId = 1;
+  const context = {
+    $: id => id === 'preview-strip' ? strip : { hidden: false },
+    // Simulate a device asking for reduced motion: the selection transition must still play.
+    matchMedia: query => ({ matches: query.includes('prefers-reduced-motion') }),
+    previewIndex: 0, previewAspects: new Map(), filmstripSizes: new Map(), filmstripFrame: 0,
+    previewFile: () => 'photo-' + context.previewIndex,
+    requestAnimationFrame: fn => { const id = nextId++; queue.push({ id, fn }); return id; },
+    cancelAnimationFrame: id => { queue = queue.filter(item => item.id !== id); },
+    performance: { now: () => now }
+  };
+  vm.createContext(context);
+  vm.runInContext(source.slice(source.indexOf('function updateFilmstripWidth('), source.indexOf('function filmstripNearestIndex(')), context);
+  const step = () => { assert.equal(queue.length, 1); const item = queue.shift(); now += 16; item.fn(now); };
+  const finish = () => { for (let i = 0; i < 100 && queue.length; i++) step(); assert.equal(queue.length, 0); };
+  // A portrait photo is narrower than the minimum expanded width; it must still widen on every switch.
+  context.previewAspects.set('photo-0', 0.5625); context.previewAspects.set('photo-1', 0.5625);
+  context.updateFilmstripWidth(false);
+  assert.equal(buttons[0].style.width, '64px');
+  const initialScroll = strip.scrollLeft;
+  assert.ok(initialScroll > 0);
+
+  // Switching right: the incoming current starts narrow, then widens while the strip glides right.
+  context.previewIndex = 1; context.updateFilmstripWidth(true, 1);
+  assert.equal(buttons[1].style.width, '32px');
+  const right = [];
+  for (let i = 0; i < 4; i++) { step(); right.push({ next: parseFloat(buttons[1].style.width), prev: parseFloat(buttons[0].style.width), scroll: strip.scrollLeft }); }
+  for (let i = 1; i < right.length; i++) {
+    assert.ok(right[i].next > right[i - 1].next, 'new current widens');
+    assert.ok(right[i].prev < right[i - 1].prev, 'previous current narrows');
+  }
+  assert.ok(right[right.length - 1].next > 32);
+  finish();
+  assert.equal(buttons[1].style.width, '64px'); assert.equal(buttons[0].style.width, '');
+  assert.equal(context.filmstripSizes.size, 1);
+  const rightScroll = strip.scrollLeft; assert.ok(rightScroll > initialScroll);
+
+  // Switching left: the incoming current again starts narrow and widens, with the strip gliding left.
+  context.previewIndex = 0; context.updateFilmstripWidth(true, -1);
+  assert.equal(buttons[0].style.width, '32px');
+  const left = [];
+  for (let i = 0; i < 4; i++) { step(); left.push({ next: parseFloat(buttons[0].style.width), scroll: strip.scrollLeft }); }
+  for (let i = 1; i < left.length; i++) {
+    assert.ok(left[i].next > left[i - 1].next, 'new current widens');
+    assert.ok(left[i].scroll < left[i - 1].scroll, 'strip moves left');
+  }
+  finish();
+  assert.equal(buttons[0].style.width, '64px'); assert.equal(strip.scrollLeft, initialScroll);
+  assert.equal(context.filmstripSizes.size, 1);
+});
+
+test('preview slide transition degrades to a short cross-fade instead of disappearing under reduced motion', () => {
+  const calls = [];
+  const context = {
+    $: () => ({ animate: (frames, options) => calls.push({ frames, options }) }),
+    matchMedia: query => ({ matches: query.includes('prefers-reduced-motion') })
+  };
+  vm.createContext(context);
+  vm.runInContext(source.slice(source.indexOf('function previewSlideAnimation('), source.indexOf('function releasePreviewMedia(')), context);
+  context.previewSlideAnimation(1);
+  assert.equal(calls.length, 1, 'the incoming frame must still animate');
+  assert.equal(calls[0].options.duration, 140);
+  assert.equal(calls[0].frames[0].transform, 'translate(0px,0px) scale(1)', 'no directional slide when reduced motion is requested');
+  assert.ok(calls[0].frames[0].opacity < 1 && calls[0].frames[1].opacity === 1, 'fades in from a dimmed frame');
+  calls.length = 0;
+  context.matchMedia = (() => { const reduced = context.matchMedia; return query => ({ matches: query.includes('prefers-reduced-motion') ? false : reduced(query).matches }); })();
+  context.previewSlideAnimation(1);
+  assert.equal(calls[0].options.duration, 280);
+  assert.equal(calls[0].frames[0].transform, 'translate(56px,0) scale(.98)');
+  context.previewSlideAnimation(-1);
+  assert.equal(calls[1].frames[0].transform, 'translate(-56px,0) scale(.98)');
+});
+
+test('preview filmstrip scrolling selects the thumbnail under the center indicator', () => {
+  const stripListeners = {}, windowListeners = {}, switches = [], snaps = [], canceled = [];
+  let now = 0, nextTimer = 1; const timers = new Map();
+  const makeButton = () => ({ center: 0, getBoundingClientRect() { return { left: this.center - 16, right: this.center + 16 }; } });
+  const buttons = [makeButton(), makeButton(), makeButton()];
+  const strip = {
+    hidden: false, clientWidth: 300, children: buttons,
+    getBoundingClientRect: () => ({ left: 0, width: 300, right: 300 }),
+    addEventListener(type, handler) { stripListeners[type] = handler; }
+  };
+  const context = {
+    previewIndex: 0, filmstripSizes: new Map(), filmstripFrame: 0,
+    filmstripScrollTimer: 0, filmstripProgrammaticUntil: 0, filmstripPointerActive: false, filmstripUserScrolled: false,
+    $: id => id === 'preview-strip' ? strip : { hidden: false },
+    performance: { now: () => now },
+    setTimeout(fn, ms) { const id = nextTimer++; timers.set(id, { fn, at: now + ms }); return id; },
+    clearTimeout(id) { timers.delete(id); },
+    cancelAnimationFrame(id) { canceled.push(id); },
+    showPreview(index, opening, direction) { switches.push({ index, opening, direction }); context.previewIndex = index; },
+    updateFilmstripWidth(animate, direction) { snaps.push({ animate, direction }); },
+    window: { addEventListener(type, handler) { windowListeners[type] = handler; } }
+  };
+  vm.createContext(context);
+  vm.runInContext(source.slice(source.indexOf('function filmstripNearestIndex('), source.indexOf('function centerFilmstrip(')), context);
+  const advance = ms => { now += ms; for (const [id, timer] of Array.from(timers)) { if (timer.at <= now) { timers.delete(id); timer.fn(); } } };
+  assert.equal(typeof stripListeners.scroll, 'function');
+  assert.equal(typeof stripListeners.pointerdown, 'function');
+  assert.equal(typeof windowListeners.pointerup, 'function');
+
+  // Scrolling while idle waits for the strip to settle, then switches to the centered thumbnail.
+  buttons[0].center = 20; buttons[1].center = 150; buttons[2].center = 280;
+  stripListeners.scroll();
+  assert.equal(timers.size, 1);
+  assert.equal(switches.length, 0);
+  advance(100);
+  assert.deepEqual(switches, [{ index: 1, opening: false, direction: 1 }]);
+  assert.equal(context.previewIndex, 1);
+
+  // Programmatic centering scroll events are ignored so clicks/arrows do not double-switch.
+  context.filmstripProgrammaticUntil = now + 390;
+  stripListeners.scroll();
+  assert.equal(timers.size, 0);
+  advance(390);
+  stripListeners.scroll();
+  assert.equal(timers.size, 1);
+  advance(100);
+  assert.equal(switches.length, 1, 'same centered thumbnail must not reload the media');
+  assert.deepEqual(snaps, [{ animate: true, direction: undefined }], 'centered current thumbnail snaps into place');
+
+  // A touch drag takes over a running programmatic animation; releasing selects the new center.
+  context.previewIndex = 0; now = 1000; context.filmstripFrame = 42; context.filmstripProgrammaticUntil = now + 390;
+  buttons[0].center = -100; buttons[1].center = 30; buttons[2].center = 150;
+  stripListeners.pointerdown({ pointerType: 'touch', button: 0 });
+  stripListeners.scroll();
+  assert.deepEqual(canceled, [42]);
+  assert.equal(context.filmstripFrame, 0);
+  assert.equal(context.filmstripProgrammaticUntil, 0);
+  assert.equal(timers.size, 0, 'selection waits for the finger to lift');
+  advance(250);
+  assert.equal(switches.length, 1);
+  windowListeners.pointerup({ type: 'pointerup' });
+  assert.equal(timers.size, 1);
+  advance(100);
+  assert.deepEqual(switches.at(-1), { index: 2, opening: false, direction: 1 });
+  assert.equal(context.previewIndex, 2);
+
+  // pointercancel (browser pan takeover) clears the animation ignore window, so momentum scroll still selects.
+  now = 2000; context.filmstripFrame = 9; context.filmstripProgrammaticUntil = now + 390; context.filmstripUserScrolled = false;
+  buttons[0].center = 150; buttons[1].center = 280; buttons[2].center = 400;
+  stripListeners.pointerdown({ pointerType: 'touch', button: 0 });
+  windowListeners.pointercancel({ type: 'pointercancel' });
+  assert.ok(canceled.includes(9));
+  assert.equal(context.filmstripProgrammaticUntil, 0);
+  stripListeners.scroll();
+  assert.equal(timers.size, 1);
+  advance(100);
+  assert.deepEqual(switches.at(-1), { index: 0, opening: false, direction: -1 });
+  assert.equal(context.previewIndex, 0);
+
+  // Non-primary mouse presses on the strip do not start a drag.
+  stripListeners.pointerdown({ pointerType: 'mouse', button: 2 });
+  assert.equal(context.filmstripPointerActive, false);
+});
