@@ -163,6 +163,13 @@
     <string name="notification_ftp_start_errer_message">FTP服务无法启动，请检查网络、权限、运行模式</string>
 
     <string name="setting_auto_start">开机自启</string>
+    <string name="setting_mdns_enable">启用mDNS主机名</string>
+    <string name="setting_mdns_disabled">mDNS主机名未启用</string>
+    <string name="setting_mdns_pending">%1$s（尚未发布）</string>
+    <string name="setting_mdns_host">设置mDNS主机名</string>
+    <string name="setting_mdns_host_description">格式为 \"名称.local\"，只能使用1-63个英文字母、数字、\"-\"且首尾必须是字母或数字，留空默认使用随机生成的主机名。</string>
+    <string name="setting_mdns_host_hint">留空时使用随机生成的默认主机名</string>
+    <string name="setting_mdns_host_invalid">主机名格式有误</string>
     <string name="setting_auto_start_att">系统引导完成后自动启动FTP服务</string>
     <string name="setting_disconnect">自动断开FTP服务</string>
     <string name="setting_disconnect_wifi_disconnected">WiFi断开时</string>
@@ -248,9 +255,9 @@
     <string name="http_view_grid">图标</string>
     <string name="http_thumbnails">启用媒体文件缩略图</string>
     <string name="http_thumbnails_summary">文件列表展示媒体文件缩略图，可能影响性能。媒体查看页始终显示缩略图</string>
-    <string name="http_https">使用HTTPS</string>
-    <string name="http_https_on">已开启，加密传输</string>
-    <string name="http_https_off">未开启</string>
+    <string name="http_https">启用HTTPS</string>
+    <string name="http_https_on">已开启HTTPS加密传输</string>
+    <string name="http_https_off">未开启HTTPS加密传输</string>
     <string name="http_https_certificate">HTTPS证书</string>
     <string name="http_custom_certificate">自定义证书</string>
     <string name="http_self_signed_certificate">自签名证书</string>

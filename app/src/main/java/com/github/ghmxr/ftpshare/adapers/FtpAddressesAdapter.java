@@ -14,11 +14,11 @@ import androidx.annotation.NonNull;
 import androidx.recyclerview.widget.RecyclerView;
 
 import com.github.ghmxr.ftpshare.R;
+import com.github.ghmxr.ftpshare.services.MdnsPublisher;
 import com.github.ghmxr.ftpshare.utils.CommonUtils;
 import com.github.ghmxr.ftpshare.utils.NetworkEnvironmentUtil;
 
 import java.util.ArrayList;
-import java.util.List;
 
 public class FtpAddressesAdapter extends RecyclerView.Adapter<FtpAddressesAdapter.ViewHolder> {
 
@@ -27,10 +27,18 @@ public class FtpAddressesAdapter extends RecyclerView.Adapter<FtpAddressesAdapte
 
     public FtpAddressesAdapter(@NonNull Context context) {
         this.context = context;
-        List<String> ips = NetworkEnvironmentUtil.getLocalIpAddresses();
-        for (String ip : ips) {
+        refreshAddresses();
+    }
+
+    public void refreshAddresses() {
+        ftpAddresses.clear();
+        for (String host : MdnsPublisher.get(context).publishedHostNames()) {
+            ftpAddresses.add(CommonUtils.getFtpServiceAddress(context, host));
+        }
+        for (String ip : NetworkEnvironmentUtil.getLocalIpAddresses()) {
             ftpAddresses.add(CommonUtils.getFtpServiceAddress(context, ip));
         }
+        notifyDataSetChanged();
     }
 
     @NonNull
@@ -43,7 +51,7 @@ public class FtpAddressesAdapter extends RecyclerView.Adapter<FtpAddressesAdapte
     public void onBindViewHolder(@NonNull final ViewHolder viewHolder, int i) {
         viewHolder.itemView.findViewById(R.id.address_divider).setVisibility(i < getItemCount() - 1 ? View.VISIBLE : View.GONE);
         viewHolder.tv.getPaint().setFlags(Paint.UNDERLINE_TEXT_FLAG);
-        viewHolder.tv.setText(ftpAddresses.get(viewHolder.getAdapterPosition()));
+        viewHolder.tv.setText(ftpAddresses.get(i));
         viewHolder.itemView.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {

@@ -12,6 +12,12 @@ import com.github.ghmxr.ftpshare.activities.MainActivity;
 import com.github.ghmxr.ftpshare.http.*;
 import com.github.ghmxr.ftpshare.utils.NotificationAccess;
 import com.github.ghmxr.ftpshare.utils.NetworkEnvironmentUtil;
+import java.security.KeyPair;
+import java.util.ArrayList;
+import java.util.Calendar;
+import java.util.Date;
+import java.util.List;
+import javax.net.ssl.SSLContext;
 
 public final class HttpService extends Service implements com.github.ghmxr.ftpshare.utils.NetworkStatusMonitor.NetworkStatusCallback {
     public static volatile boolean running;
@@ -86,6 +92,36 @@ public final class HttpService extends Service implements com.github.ghmxr.ftpsh
                 || (mode == 1 && type == com.github.ghmxr.ftpshare.utils.NetworkStatusMonitor.NetworkType.AP))) stopSelf();
     }
     private volatile HttpFileServer server;
+    // Null for plain HTTP or imported certificates, whose addresses are unchanged.
+    private volatile List<String> tlsHosts;
+
+    public static List<String> mdnsAddressHosts(Context context) {
+        List<String> published = MdnsPublisher.get(context).publishedHostNames();
+        HttpService service = instance;
+        List<String> covered = service == null ? null : service.tlsHosts;
+        if (covered == null) return published;
+        List<String> result = new ArrayList<>(published);
+        result.retainAll(covered);
+        return result;
+    }
+
+    private static SSLContext automaticTls(KeyPair keys, List<String> hosts) throws Exception {
+        Calendar until = Calendar.getInstance();
+        Date issued = until.getTime();
+        until.add(Calendar.YEAR, 1);
+        return HttpTls.context(keys.getPrivate(), new java.security.cert.X509Certificate[]{
+                HttpTls.selfSigned(keys, issued, until.getTime(), hosts)});
+    }
+
+    private void updateTlsHosts(HttpFileServer ready, KeyPair keys, List<String> names) {
+        if (destroyed || names.equals(tlsHosts)) return;
+        try {
+            ready.updateTlsContext(automaticTls(keys, names));
+            tlsHosts = names;
+        } catch (Exception e) {
+            android.util.Log.e("HttpService", "Could not update the HTTPS certificate for " + names, e);
+        }
+    }
     private volatile HttpFileServer startingServer;
     private final Object startLock = new Object();
     private volatile boolean destroyed;
@@ -117,7 +153,11 @@ public final class HttpService extends Service implements com.github.ghmxr.ftpsh
                     long begin = SystemClock.elapsedRealtime();
                     android.util.Log.i("HttpService", "Starting " + scheme + " listener, port=" + port + ", pid=" + Process.myPid());
                     if (destroyed) return;
-                    javax.net.ssl.SSLContext tls = settings.tlsContext();
+                    MdnsPublisher mdns = MdnsPublisher.get(this);
+                    SSLContext imported = scheme.equals("https") ? settings.importedTlsContext() : null;
+                    KeyPair keys = scheme.equals("https") && imported == null ? settings.generateTlsKeyPair() : null;
+                    List<String> initialHosts = keys == null ? null : mdns.publishedHostNames();
+                    SSLContext tls = keys == null ? imported : automaticTls(keys, initialHosts);
                     phase = "open listener";
                     synchronized (startLock) {
                         if (destroyed) return;
@@ -136,7 +176,9 @@ public final class HttpService extends Service implements com.github.ghmxr.ftpsh
                             synchronized (startLock) { if (startingServer == ready) startingServer = null; }
                             return;
                         }
+                        tlsHosts = initialHosts;
                         server = ready; starting = false; running = true; ignoreAutoStop = false;
+                        mdns.setListening(this, true, keys == null ? null : names -> updateTlsHosts(ready, keys, names));
                         synchronized (startLock) { if (startingServer == ready) startingServer = null; }
                         applyWakeLock(); applyAutoStop();
                         ((NotificationManager)getSystemService(NOTIFICATION_SERVICE)).notify(30,
@@ -172,6 +214,7 @@ public final class HttpService extends Service implements com.github.ghmxr.ftpsh
     }
     @Override public void onDestroy() {
         destroyed = true; starting = false; running = false;
+        MdnsPublisher.get(this).setListening(this, false);
         refreshDisconnectView();
         if (Build.VERSION.SDK_INT >= 24) HttpTileService.refresh(this);
         if (instance == this) instance = null;

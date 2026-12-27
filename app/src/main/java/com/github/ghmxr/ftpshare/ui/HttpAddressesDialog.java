@@ -17,18 +17,23 @@ import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 import com.github.ghmxr.ftpshare.R;
 import com.github.ghmxr.ftpshare.http.HttpSettings;
+import com.github.ghmxr.ftpshare.services.HttpService;
+import com.github.ghmxr.ftpshare.services.MdnsPublisher;
 import com.github.ghmxr.ftpshare.utils.NetworkEnvironmentUtil;
 import java.util.ArrayList;
 
 /** Uses the same address row layout and copy interaction as the FTP address dialog. */
 public final class HttpAddressesDialog extends AlertDialog {
+    private final MdnsPublisher mdns;
+    private final Runnable refreshAddresses;
+
     public HttpAddressesDialog(@NonNull Context context) {
         super(context);
         ArrayList<String> addresses = new ArrayList<>();
         HttpSettings settings = new HttpSettings(context);
         int port = settings.port();
-        for (String ip : NetworkEnvironmentUtil.getLocalIpAddresses())
-            addresses.add(settings.scheme() + "://" + (ip.contains(":") ? "[" + ip + "]" : ip) + ":" + port + "/");
+        String scheme = settings.scheme();
+        mdns = MdnsPublisher.get(context);
         LinearLayout content = new LinearLayout(context);
         content.setOrientation(LinearLayout.VERTICAL);
         int density = (int) (context.getResources().getDisplayMetrics().density + 0.5f);
@@ -39,7 +44,7 @@ public final class HttpAddressesDialog extends AlertDialog {
         RecyclerView list = new RecyclerView(context);
         list.setLayoutParams(new ViewGroup.LayoutParams(-1, -2));
         list.setLayoutManager(new LinearLayoutManager(context));
-        list.setAdapter(new RecyclerView.Adapter<AddressHolder>() {
+        RecyclerView.Adapter<AddressHolder> adapter = new RecyclerView.Adapter<AddressHolder>() {
             @NonNull @Override public AddressHolder onCreateViewHolder(@NonNull ViewGroup parent, int type) {
                 return new AddressHolder(LayoutInflater.from(context).inflate(R.layout.item_ftp_address, parent, false));
             }
@@ -54,11 +59,31 @@ public final class HttpAddressesDialog extends AlertDialog {
                 });
             }
             @Override public int getItemCount() { return addresses.size(); }
-        });
+        };
+        list.setAdapter(adapter);
+        refreshAddresses = () -> {
+            addresses.clear();
+            for (String host : HttpService.mdnsAddressHosts(context))
+                addresses.add(scheme + "://" + host + ":" + port + "/");
+            for (String ip : NetworkEnvironmentUtil.getLocalIpAddresses())
+                addresses.add(scheme + "://" + (ip.contains(":") ? "[" + ip + "]" : ip) + ":" + port + "/");
+            adapter.notifyDataSetChanged();
+        };
         content.addView(list);
         setTitle(settings.https() ? R.string.http_address_https : R.string.http_address_http);
         setView(content);
         setButton(BUTTON_NEGATIVE, context.getString(R.string.dialog_button_cancel), (dialog, which) -> { });
+    }
+
+    @Override protected void onStart() {
+        super.onStart();
+        mdns.addObserver(refreshAddresses);
+        refreshAddresses.run();
+    }
+
+    @Override protected void onStop() {
+        mdns.removeObserver(refreshAddresses);
+        super.onStop();
     }
     private static final class AddressHolder extends RecyclerView.ViewHolder {
         final TextView text;

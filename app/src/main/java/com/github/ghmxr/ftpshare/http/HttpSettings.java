@@ -39,10 +39,11 @@ public final class HttpSettings implements HttpFileServer.Config {
         if (value.signum() < 0 || value.scale() > 3) throw new IllegalArgumentException();
         return value.movePointRight(9).longValueExact();
     }
-    public javax.net.ssl.SSLContext tlsContext() throws Exception {
-        if (!https()) return null;
+    public javax.net.ssl.SSLContext importedTlsContext() throws Exception {
         String certificate = prefs.getString("tls_certificate", ""), key = prefs.getString("tls_key", "");
-        if (!certificate.isEmpty() && !key.isEmpty()) return HttpTls.fromPem(certificate, key);
+        return !certificate.isEmpty() && !key.isEmpty() ? HttpTls.fromPem(certificate, key) : null;
+    }
+    public KeyPair generateTlsKeyPair() throws Exception {
         KeyStore store = KeyStore.getInstance("AndroidKeyStore"); store.load(null);
         // Each HTTPS service start gets a fresh identity instead of reusing an old certificate.
         String alias = "ftpshare-http-tls-v2";
@@ -64,8 +65,7 @@ public final class HttpSettings implements HttpFileServer.Config {
                     .setCertificateSerialNumber(new java.math.BigInteger(159, new SecureRandom()).add(java.math.BigInteger.ONE))
                     .setCertificateNotBefore(issued)
                     .setCertificateNotAfter(until.getTime()).build());
-        generator.generateKeyPair();
-        return HttpTls.context((PrivateKey) store.getKey(alias, null), new java.security.cert.X509Certificate[]{(java.security.cert.X509Certificate) store.getCertificate(alias)});
+        return generator.generateKeyPair();
     }
     public String root() { return prefs.getString("root", Environment.getExternalStorageDirectory().getAbsolutePath()); }
     @Override public String networks() { return prefs.getString("networks", ""); }

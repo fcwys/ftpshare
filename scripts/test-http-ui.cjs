@@ -579,7 +579,7 @@ test('preview preference defaults to a new page and selects the preview route', 
   context.openFile(report);
   assert.equal(inline.length, 1);
   assert.equal(popups.length, 1);
-  assert.equal(popups[0][0], '/preview.html?path=' + encodeURIComponent('季度 报告.pdf') + '&name=' + encodeURIComponent('季度 报告.pdf') + '&lang=zh-CN');
+  assert.equal(popups[0][0], '/preview.html?path=' + encodeURIComponent('季度 报告.pdf'));
   assert.equal(popups[0][1], '_blank');
   context.openFile({name: 'readme.txt'});
   assert.equal(popups.at(-1)[0], '/api/file?path=readme.txt');
@@ -627,7 +627,7 @@ test('current-page previews are independent non-modal windows with stacking, dra
   const context = vm.createContext({
     $: id => id === 'document-preview-template' ? template : null,
     window: windowMock, location: {origin: 'http://127.0.0.1:8080'}, language: 'zh-CN',
-    document: {activeElement: focused, body: {append() {}}}, closeMenus() {}, toast() {}, fullPath: file => file.name, t: text => text,
+    document: {activeElement: focused, fullscreenElement: null, addEventListener(type, callback) { (windowListeners['document:' + type] ||= []).push(callback); }, body: {append() {}}}, closeMenus() {}, toast() {}, fullPath: file => file.name, t: text => text,
     resolvedTheme: () => 'dark', accentColor: 'purple'
   });
   vm.runInContext(source.slice(source.indexOf('const DOCUMENT_PREVIEW_MESSAGE ='), source.indexOf('function selectedFiles(')), context);
@@ -640,7 +640,7 @@ test('current-page previews are independent non-modal windows with stacking, dra
   assert.equal(first.open && second.open, true);
   assert.notEqual(first, second);
   assert.equal(first.style.zIndex, '401'); assert.equal(second.style.zIndex, '402');
-  assert.equal(first.frame.src, '/preview.html?path=report.pdf&name=report.pdf&lang=zh-CN&theme=dark&accent=purple&embed=1');
+  assert.equal(first.frame.src, '/preview.html?path=report.pdf&theme=dark&accent=purple&embed=1');
   assert.equal(second.frame.src, first.frame.src);
   assert.equal(template.content.firstElementChild.open, false);
   assert.deepEqual(posted.at(-1).data, {type: 'ftpshare-preview-window', action: 'state', maximized: false, mobile: false, theme: 'dark', accent: 'purple'});
@@ -696,15 +696,26 @@ test('embedded document previews use the new multi-window geometry and receive t
   const previewCss = fs.readFileSync(path.join(__dirname, '../app/src/main/assets/http/document-preview.css'), 'utf8').replace(/\r\n/g, '\n');
   const previewHtml = fs.readFileSync(path.join(__dirname, '../app/src/main/assets/http/preview.html'), 'utf8').replace(/\r\n/g, '\n');
   const previewJs = fs.readFileSync(path.join(__dirname, '../app/src/main/assets/http/document-preview.js'), 'utf8').replace(/\r\n/g, '\n');
+  assert.match(previewHtml, /<title>预览<\/title>/);
+  assert.match(previewJs, /document\.title = name \? name \+ ' - ' \+ previewLabel : previewLabel/);
+  assert.match(source, /"已选择\{count\}项 - FTP Share": "\{count\} selected - FTP Share"/);
+  assert.match(source, /document\.title = selected\.size \? t\('已选择\{count\}项 - FTP Share'/);
   assert.match(style, /\.document-preview-dialog\{position:fixed;inset:2\.5vh 0 auto;[^}]*width:70vw;[^}]*height:94vh;height:94dvh;[^}]*margin:0 auto;/);
   assert.match(html, /<template id="document-preview-template">\s*<dialog class="document-preview-dialog"/);
   assert.equal((html.match(/id="document-preview-dialog"/g) || []).length, 0);
   assert.match(html, /class="document-preview-frame"/);
+  assert.match(html, /class="document-preview-frame"[^>]*allowfullscreen/);
   for (const direction of ['n', 's', 'e', 'w', 'ne', 'nw', 'se', 'sw']) assert.match(html, new RegExp('class="document-preview-resize" data-resize="' + direction + '"'));
   assert.match(style, /\.document-preview-dialog\.maximized\{left:0!important;top:0!important;width:100vw;height:100vh;height:100dvh/);
   assert.match(style, /@media\(max-width:768px\)\{[\s\S]*?\.document-preview-dialog\{inset:0;width:100vw;height:100vh;height:100dvh/);
   assert.match(style, /\.document-preview-dialog\.maximized \.document-preview-resize\{display:none\}/);
-  assert.match(previewHtml, /<\/div>\s*<button id="document-theme"/);
+  assert.equal(previewHtml.includes('id="document-theme"'), false);
+  assert.equal(previewJs.includes('document-theme'), false);
+  assert.match(previewJs, /controller\.update\(\{ options: \{ theme, locale \} \}\)/);
+  assert.match(previewJs, /listing\.webSettings\?\.language/);
+  assert.match(previewHtml, /<button id="fullscreen"[^>]*aria-label="全屏"/);
+  assert.match(previewJs, /document\.documentElement\.requestFullscreen\(\)/);
+  assert.match(previewJs, /hostMaximized\s*\?/);
   assert.match(previewCss, /html\[data-embedded\]\[data-host-mobile="true"\] #maximize\s*\{\s*display:\s*none\s*!important;\s*\}/);
   assert.match(previewJs, /hostMobile = !!data\.mobile/);
   assert.match(previewJs, /if \(hostMaximized \|\| hostMobile \|\| dragPointer !== null/);

@@ -155,6 +155,13 @@
     <string name="notification_ftp_start_errer_message">FTP can not be started, please check the network, permissions or running mode</string>
 
     <string name="setting_auto_start">Start automatically</string>
+    <string name="setting_mdns_enable">Enable mDNS hostname</string>
+    <string name="setting_mdns_disabled">mDNS hostname is disabled</string>
+    <string name="setting_mdns_pending">%1$s (not published yet)</string>
+    <string name="setting_mdns_host">Set mDNS hostname</string>
+    <string name="setting_mdns_host_description">Enter a local hostname such as fs12345.local. Before .local, use 1–63 ASCII letters, digits, or hyphens. Start and end with a letter or digit. Leave blank to use a randomly generated fs name with five digits.</string>
+    <string name="setting_mdns_host_hint">Leave blank to use a generated default hostname</string>
+    <string name="setting_mdns_host_invalid">Enter a valid hostname ending in .local, such as pa.local.</string>
     <string name="setting_auto_start_att">start the FTP service after the OS boot completed</string>
     <string name="setting_disconnect">FTP Auto-Shut</string>
     <string name="setting_disconnect_wifi_disconnected">WiFi disconnected</string>
@@ -243,9 +250,9 @@
     <string name="http_view_grid">Grid</string>
     <string name="http_thumbnails">Enable media thumbnails</string>
     <string name="http_thumbnails_summary">Show media thumbnails in file lists, which may affect performance. The media viewer always shows thumbnails.</string>
-    <string name="http_https">Use HTTPS</string>
-    <string name="http_https_on">Enabled; encrypted transfer</string>
-    <string name="http_https_off">Disabled</string>
+    <string name="http_https">Enable HTTPS</string>
+    <string name="http_https_on">HTTPS encrypted transfer is enabled</string>
+    <string name="http_https_off">HTTPS encrypted transfer is not enabled</string>
     <string name="http_https_certificate">HTTPS certificate</string>
     <string name="http_custom_certificate">Custom certificate</string>
     <string name="http_self_signed_certificate">Self-signed certificate</string>

@@ -550,6 +550,7 @@ public class FtpService extends Service implements NetworkStatusMonitor.NetworkS
                 default:
                     break;
                 case MESSAGE_START_FTP_COMPLETE: {
+                    MdnsPublisher.get(this).setListening(this, true);
                     if (getSharedPreferences(Constants.PreferenceConsts.FILE_NAME, Context.MODE_PRIVATE).getBoolean(Constants.PreferenceConsts.WAKE_LOCK, Constants.PreferenceConsts.WAKE_LOCK_DEFAULT)) {
                         sendEmptyMessage(MESSAGE_WAKELOCK_ACQUIRE);
                     } else {
@@ -605,6 +606,7 @@ public class FtpService extends Service implements NetworkStatusMonitor.NetworkS
     @Override
     public void onDestroy() {
         destroyed = true;
+        MdnsPublisher.get(this).setListening(this, false);
         notificationHandler.removeCallbacksAndMessages(null);
         super.onDestroy();
         NetworkStatusMonitor.removeNetworkStatusCallback(this);

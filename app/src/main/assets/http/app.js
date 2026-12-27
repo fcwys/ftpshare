@@ -178,7 +178,7 @@ const ENGLISH = {
   "登录成功": "Signed in",
   "浏览器无法播放该视频": "Your browser cannot play this video",
   "浏览器无法显示该图片": "Your browser cannot display this image",
-  "已选择{count}项 - 文件共享": "{count} selected - File Sharing",
+  "已选择{count}项 - FTP Share": "{count} selected - FTP Share",
   "{count}项": "{count} items",
   "确认删除“{name}”吗？": "Delete “{name}”?",
   "确认删除“{name}”等{count}项吗？": "Delete “{name}” and the other selected items ({count} total)?",
@@ -745,7 +745,7 @@ function openFile(file) {
   if (audioKind(file)) { openAudio(file); return; }
   if (canPreviewDocument(file)) {
     if (previewMode === 'current') { openDocumentPreview(file); return; }
-    const target = '/preview.html?path=' + encodeURIComponent(fullPath(file)) + '&name=' + encodeURIComponent(file.name) + '&lang=' + encodeURIComponent(language);
+    const target = '/preview.html?path=' + encodeURIComponent(fullPath(file));
     const opened = window.open(target, '_blank');
     if (opened) opened.opener = null;
     else toast(t('浏览器拦截了新窗口，请允许弹出窗口后重试'));
@@ -852,7 +852,7 @@ function setDocumentPreviewMaximized(state, value) {
   updateDocumentPreviewControls(state);
 }
 function openDocumentPreview(file) {
-  let target = '/preview.html?path=' + encodeURIComponent(fullPath(file)) + '&name=' + encodeURIComponent(file.name) + '&lang=' + encodeURIComponent(language) + '&theme=' + encodeURIComponent(resolvedTheme()) + '&accent=' + encodeURIComponent(accentColor);
+  let target = '/preview.html?path=' + encodeURIComponent(fullPath(file)) + '&theme=' + encodeURIComponent(resolvedTheme()) + '&accent=' + encodeURIComponent(accentColor);
   const template = $('document-preview-template');
   const dialog = template && template.content ? template.content.firstElementChild.cloneNode(true) : null;
   const frame = dialog ? dialog.querySelector('.document-preview-frame') : null;
@@ -1171,7 +1171,7 @@ function updateSelectionControls() {
   $('select-all').disabled = visibleEntries.length === 0;
   const cancel = $('select-cancel'); cancel.hidden = !(selected.size > 1 || selectMode);
   const count = $('count'); count.hidden = true; count.textContent = '';
-   document.title = selected.size ? t('已选择{count}项 - 文件共享', {count:selected.size}) : t('文件共享 - FTP Share');
+  document.title = selected.size ? t('已选择{count}项 - FTP Share', {count:selected.size}) : t('文件共享 - FTP Share');
   $('download-selected').disabled = !can('download') || !selected.size; $('download-selected').title = t('下载所选项目');
   $('delete-selected').disabled = !can('delete') || !selected.size; $('delete-selected').title = can('delete') ? t('删除所选项目') : t('当前用户没有删除权限');
   document.body.classList.toggle('select-mode', selectMode);

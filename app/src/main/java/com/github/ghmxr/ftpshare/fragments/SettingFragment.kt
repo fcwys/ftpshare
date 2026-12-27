@@ -12,12 +12,16 @@ import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.widget.CheckBox
+import android.widget.EditText
+import android.widget.LinearLayout
 import android.widget.TextView
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatDelegate
 import com.github.ghmxr.ftpshare.Constants
 import com.github.ghmxr.ftpshare.MyApplication
 import com.github.ghmxr.ftpshare.R
 import com.github.ghmxr.ftpshare.activities.MainActivity
+import com.github.ghmxr.ftpshare.services.MdnsPublisher
 import com.github.ghmxr.ftpshare.ui.DisconnectSelectionDialog
 import com.github.ghmxr.ftpshare.ui.RadioSelectionDialog
 import com.github.ghmxr.ftpshare.ui.RadioSelectionDialog.ConfirmedCallback
@@ -32,6 +36,7 @@ class SettingFragment : androidx.fragment.app.Fragment() {
     private var tv_disconnect: TextView? = null
     private var tv_night_mode: TextView? = null
     private var tv_language: TextView? = null
+    private val mdnsObserver = Runnable { refreshMdnsSettings() }
 
 
     override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?): View? {
@@ -49,6 +54,13 @@ class SettingFragment : androidx.fragment.app.Fragment() {
         view.findViewById<View>(R.id.setting_ignore_battery).setOnClickListener(this::onClick)
         view.findViewById<View>(R.id.setting_night_mode).setOnClickListener(this::onClick)
         view.findViewById<View>(R.id.setting_language).setOnClickListener(this::onClick)
+        val mdns = MdnsPublisher.get(requireContext())
+        view.findViewById<View>(R.id.setting_mdns_enable).setOnClickListener {
+            mdns.setEnabled(!mdns.enabled())
+            refreshMdnsSettings()
+        }
+        view.findViewById<View>(R.id.setting_mdns_host).setOnClickListener { editMdnsHost(mdns) }
+        mdns.addObserver(mdnsObserver)
         view.findViewById<View>(R.id.setting_disconnect_http).setOnClickListener {
             val dialog = DisconnectSelectionDialog(requireContext(), true)
             dialog.setOnCancelListener { refreshSettingValues() }
@@ -60,8 +72,59 @@ class SettingFragment : androidx.fragment.app.Fragment() {
     override fun onResume() {
         super.onResume()
         refreshBatteryIgnoreStatus()
+        refreshMdnsSettings()
     }
 
+    override fun onDestroyView() {
+        MdnsPublisher.get(requireContext()).removeObserver(mdnsObserver)
+        super.onDestroyView()
+    }
+
+    private fun refreshMdnsSettings() {
+        val content = view ?: return
+        val mdns = MdnsPublisher.get(requireContext())
+        val enabled = mdns.enabled()
+        content.findViewById<CheckBox>(R.id.setting_mdns_checkbox).isChecked = enabled
+        content.findViewById<View>(R.id.setting_mdns_host).visibility = if (enabled) View.VISIBLE else View.GONE
+        content.findViewById<TextView>(R.id.setting_mdns_host_value).text = mdns.configuredHost()
+        content.findViewById<TextView>(R.id.setting_mdns_status).text = if (enabled) {
+            mdns.publishedHosts().ifEmpty { getString(R.string.setting_mdns_pending, mdns.configuredHost()) }
+        } else {
+            getString(R.string.setting_mdns_disabled)
+        }
+    }
+
+    private fun editMdnsHost(mdns: MdnsPublisher) {
+        val box = LayoutInflater.from(requireContext()).inflate(R.layout.layout_allowed_networks, null)
+        val content = box as LinearLayout
+        content.getChildAt(0).let {
+            (it as TextView).text = getString(R.string.setting_mdns_host_description)
+        }
+        val input = box.findViewById<EditText>(R.id.dialog_edittext).apply {
+            hint = getString(R.string.setting_mdns_host_hint)
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_URI
+            setText(mdns.configuredHost())
+            selectAll()
+        }
+        val dialog = AlertDialog.Builder(requireContext())
+            .setTitle(R.string.setting_mdns_host)
+            .setView(box)
+            .setNegativeButton(R.string.dialog_button_cancel, null)
+            .setPositiveButton(R.string.dialog_button_confirm, null)
+            .create()
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                try {
+                    mdns.setHost(input.text.toString())
+                    refreshMdnsSettings()
+                    dialog.dismiss()
+                } catch (_: IllegalArgumentException) {
+                    input.error = getString(R.string.setting_mdns_host_invalid)
+                }
+            }
+        }
+        dialog.show()
+    }
 
     fun onClick(v: View) {
         when (v.id) {

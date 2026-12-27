@@ -25,8 +25,8 @@ android {
         applicationId "com.github.ghmxr.ftpshare"
         minSdk = 23
         targetSdk = 36
-        versionCode 20
-        versionName "Build 20"
+        versionCode 21
+        versionName "Build 21"
         testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
     }
     buildTypes {
@@ -61,6 +61,7 @@ dependencies {
     implementation 'org.slf4j:slf4j-api:2.0.17'
     runtimeOnly 'org.slf4j:slf4j-jdk14:2.0.17'
     implementation 'commons-net:commons-net:3.12.0'
+    implementation 'org.jmdns:jmdns:3.6.5'
     implementation files(patchedFtpServerJar.flatMap { it.archiveFile })
 
     implementation 'androidx.appcompat:appcompat:1.7.1'

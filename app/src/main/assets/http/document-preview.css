@@ -33,7 +33,7 @@ body { display: flex; flex-direction: column; }
 #pdf-pages span, #pdf-angle { min-width: 32px; text-align: center; white-space: nowrap; font-variant-numeric: tabular-nums; color: var(--muted); }
 #pdf-sidebar[aria-pressed="true"] { color: var(--accent); background: var(--group); }
 #preview-toolbar svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
-#preview-toolbar #close, #preview-toolbar #maximize { flex: none; width: 28px; padding: 0; color: var(--ink); }
+#preview-toolbar #close, #preview-toolbar #maximize, #preview-toolbar #fullscreen { flex: none; width: 28px; padding: 0; color: var(--ink); }
 #preview-toolbar #close { font: 24px/1 system-ui; }
 /* The iframe's native toolbar is also the current-page dialog title bar. */
 html[data-embedded] #preview-toolbar { gap: 6px; padding: 3px 6px; cursor: grab; user-select: none; -webkit-user-select: none; touch-action: none; }
@@ -47,7 +47,7 @@ html[data-embedded] #preview-tools { gap: 6px; }
 html[data-embedded] #document-theme { flex: none; }
 /* Hovering any toolbar label or control follows the theme chosen in FTP Share. */
 #preview-toolbar :is(strong, span, output, input, button, a):hover:not(:disabled) { color: var(--accent); }
-#preview-toolbar #close:hover, #preview-toolbar #maximize:hover { color: var(--accent); }
+#preview-toolbar #close:hover, #preview-toolbar #maximize:hover, #preview-toolbar #fullscreen:hover { color: var(--accent); }
 #preview-toolbar [hidden] { display: none; }
 #message { margin: 0; padding: 10px 16px; background: #fff8dd; overflow-wrap: anywhere; }
 #message[hidden] { display: none; }

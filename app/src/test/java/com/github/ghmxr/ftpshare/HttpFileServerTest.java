@@ -153,7 +153,11 @@ public class HttpFileServerTest {
     }
     @Test public void accessErrorsHideDenialReasonsAcrossPrivateAndPublicRoutes() throws Exception {
         networks = "192.0.2.0/24";
-        assertAccessError(request("GET", "/api/list", "", ""), 403);
+        try (Socket denied = new Socket("127.0.0.1", server.port())) {
+            denied.setSoTimeout(5000);
+            denied.getOutputStream().write("GET /api/list HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n".getBytes(StandardCharsets.US_ASCII));
+            assertEquals(-1, denied.getInputStream().read());
+        }
         networks = "";
         assertAccessError(request("POST", "/api/login", loginForm("alice", "secret"), ""), 403);
         assertAccessError(post("/api/upload?path=private", "data"), 403);
@@ -517,6 +521,57 @@ public class HttpFileServerTest {
         int port = server.port();
         server.close(); startServer(port, tls);
     }
+    @Test public void generatedHttpsCertificateMatchesExactMdnsNamesAfterRotation() throws Exception {
+        java.security.KeyPairGenerator generator = java.security.KeyPairGenerator.getInstance("RSA");
+        generator.initialize(2048);
+        java.security.KeyPair keys = generator.generateKeyPair();
+        long now = System.currentTimeMillis();
+        java.util.Date from = new java.util.Date(now - 60_000), to = new java.util.Date(now + 60_000);
+        java.security.cert.X509Certificate initial = com.github.ghmxr.ftpshare.http.HttpTls.selfSigned(
+                keys, from, to, java.util.Collections.singletonList("fs.local"));
+        java.security.cert.X509Certificate updated = com.github.ghmxr.ftpshare.http.HttpTls.selfSigned(
+                keys, from, to, java.util.Arrays.asList("pa.local", "pa-1.local"));
+        initial.verify(keys.getPublic());
+        updated.verify(keys.getPublic());
+        java.security.KeyStore trusted = java.security.KeyStore.getInstance(java.security.KeyStore.getDefaultType());
+        trusted.load(null, null);
+        trusted.setCertificateEntry("initial", initial);
+        trusted.setCertificateEntry("updated", updated);
+        javax.net.ssl.TrustManagerFactory trust = javax.net.ssl.TrustManagerFactory.getInstance(
+                javax.net.ssl.TrustManagerFactory.getDefaultAlgorithm());
+        trust.init(trusted);
+        javax.net.ssl.SSLContext client = javax.net.ssl.SSLContext.getInstance("TLS");
+        client.init(null, trust.getTrustManagers(), null);
+
+        int port = server.port();
+        server.close();
+        startServer(port, com.github.ghmxr.ftpshare.http.HttpTls.context(
+                keys.getPrivate(), new java.security.cert.X509Certificate[]{initial}));
+        assertEquals(initial, handshake(client, "fs.local"));
+        server.updateTlsContext(com.github.ghmxr.ftpshare.http.HttpTls.context(
+                keys.getPrivate(), new java.security.cert.X509Certificate[]{updated}));
+        assertEquals(port, server.port());
+        assertEquals(updated, handshake(client, "pa.local"));
+        assertEquals(updated, handshake(client, "pa-1.local"));
+        assertThrows(javax.net.ssl.SSLHandshakeException.class, () -> handshake(client, "fs.local"));
+        assertThrows(javax.net.ssl.SSLHandshakeException.class, () -> handshake(client, "other.local"));
+        assertThrows(java.security.GeneralSecurityException.class, () -> com.github.ghmxr.ftpshare.http.HttpTls
+                .selfSigned(keys, from, to, java.util.Collections.singletonList("*.local")));
+    }
+
+    private java.security.cert.Certificate handshake(javax.net.ssl.SSLContext client, String host) throws Exception {
+        try (Socket tcp = new Socket("127.0.0.1", server.port());
+             javax.net.ssl.SSLSocket tls = (javax.net.ssl.SSLSocket) client.getSocketFactory()
+                     .createSocket(tcp, host, server.port(), true)) {
+            tls.setSoTimeout(5000);
+            javax.net.ssl.SSLParameters parameters = tls.getSSLParameters();
+            parameters.setEndpointIdentificationAlgorithm("HTTPS");
+            tls.setSSLParameters(parameters);
+            tls.startHandshake();
+            return tls.getSession().getPeerCertificates()[0];
+        }
+    }
+
     @Test public void protocolSwitchRotatesSessionsWithSeparateCookieNames() throws Exception {
         anonymous = false;
         switchToHttps();
@@ -850,7 +905,11 @@ public class HttpFileServerTest {
     }
     @Test public void networkRestrictionsAndRequestVerificationAreEnforced() throws Exception {
         networks = "192.168.0.0/16";
-        assertEquals(403, request("GET", "/api/list", "", "").status());
+        try (Socket denied = new Socket("127.0.0.1", server.port())) {
+            denied.setSoTimeout(5000);
+            denied.getOutputStream().write("GET /api/list HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n".getBytes(StandardCharsets.US_ASCII));
+            assertEquals(-1, denied.getInputStream().read());
+        }
         networks = "127.0.0.0/8,192.168.0.0/16";
         assertEquals(200, request("GET", "/api/list", "", "").status());
         assertEquals(403, request("POST", "/api/login", loginForm("alice", "secret"), "").status());
@@ -858,6 +917,14 @@ public class HttpFileServerTest {
             try { HttpFileServer.validateNetworks(invalid); fail(invalid); } catch (IllegalArgumentException expected) { }
         }
         HttpFileServer.validateNetworks("192.168.0.0/16,::1/128");
+    }
+    @Test public void localMdnsHostIsAccepted() throws Exception {
+        try (Socket connection = new Socket("127.0.0.1", server.port())) {
+            connection.setSoTimeout(5000);
+            connection.getOutputStream().write(("GET /api/list HTTP/1.1\r\nHost: pa.local:" + server.port() + "\r\n\r\n").getBytes(StandardCharsets.US_ASCII));
+            String statusLine = new BufferedReader(new InputStreamReader(connection.getInputStream(), StandardCharsets.US_ASCII)).readLine();
+            assertTrue(statusLine.startsWith("HTTP/1.1 200 "));
+        }
     }
     @Test public void selectedFilesAndFoldersShareOneZipWithoutDuplicateDescendants() throws Exception {
         assertTrue(new File(root, "folder/empty").mkdirs());

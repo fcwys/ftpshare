@@ -14,8 +14,11 @@ import androidx.recyclerview.widget.RecyclerView;
 
 import com.github.ghmxr.ftpshare.R;
 import com.github.ghmxr.ftpshare.adapers.FtpAddressesAdapter;
+import com.github.ghmxr.ftpshare.services.MdnsPublisher;
 
 public class FtpAddressesDialog extends AlertDialog {
+    private final MdnsPublisher mdns;
+    private final Runnable refreshAddresses;
 
     public FtpAddressesDialog(@NonNull Context context) {
         super(context);
@@ -32,7 +35,10 @@ public class FtpAddressesDialog extends AlertDialog {
         LinearLayoutManager linearLayoutManager = new LinearLayoutManager(getContext());
         linearLayoutManager.setOrientation(LinearLayoutManager.VERTICAL);
         recyclerView.setLayoutManager(linearLayoutManager);
-        recyclerView.setAdapter(new FtpAddressesAdapter(context));
+        FtpAddressesAdapter adapter = new FtpAddressesAdapter(context);
+        recyclerView.setAdapter(adapter);
+        mdns = MdnsPublisher.get(context);
+        refreshAddresses = adapter::refreshAddresses;
         content.addView(recyclerView);
         setTitle(context.getResources().getString(R.string.item_ftp_addresses));
         setView(content);
@@ -41,5 +47,16 @@ public class FtpAddressesDialog extends AlertDialog {
             public void onClick(DialogInterface dialog, int which) {
             }
         });
+    }
+
+    @Override protected void onStart() {
+        super.onStart();
+        mdns.addObserver(refreshAddresses);
+        refreshAddresses.run();
+    }
+
+    @Override protected void onStop() {
+        mdns.removeObserver(refreshAddresses);
+        super.onStop();
     }
 }

@@ -60,7 +60,7 @@ public final class HttpFileServer implements Closeable {
     public final HttpTransferIdle transferIdle = new HttpTransferIdle();
     private final Config config;
     private final ServerSocket listener;
-    private final javax.net.ssl.SSLContext tls;
+    private volatile javax.net.ssl.SSLContext tls;
     private final Thread acceptThread;
     private final Object lifecycleLock = new Object();
     private final Set<Socket> clients = ConcurrentHashMap.newKeySet();
@@ -125,6 +125,10 @@ public final class HttpFileServer implements Closeable {
         }
     }
     public int port() { return listener.getLocalPort(); }
+    public void updateTlsContext(javax.net.ssl.SSLContext context) {
+        if (tls == null || context == null) throw new IllegalArgumentException("HTTPS requires a TLS context");
+        tls = context;
+    }
     private static ServerSocket openListener(int port, javax.net.ssl.SSLContext tls) throws IOException {
         ServerSocket candidate = null;
         String phase = "create socket";
@@ -207,6 +211,7 @@ public final class HttpFileServer implements Closeable {
     }
     private void touch(Socket socket) { progress.computeIfPresent(socket, (key, previous) -> System.nanoTime()); }
     private Socket secureConnection(Socket socket) throws IOException {
+        javax.net.ssl.SSLContext tls = this.tls;
         if (tls == null) return socket;
         javax.net.ssl.SSLSocket secure = (javax.net.ssl.SSLSocket) tls.getSocketFactory().createSocket(
                 socket, socket.getInetAddress().getHostAddress(), socket.getPort(), true);
@@ -275,6 +280,9 @@ public final class HttpFileServer implements Closeable {
     private void handle(Socket socket) {
         boolean[] started = { false };
         boolean transferring = false;
+        // Capture the peer before TLS wrapping so the network policy always uses
+        // the address that opened this TCP connection, never a request header.
+        InetAddress peer = socket.getInetAddress();
         try (Socket transport = socket; Socket connection = secureConnection(transport)) {
             InputStream in = new BufferedInputStream(new FilterInputStream(connection.getInputStream()) {
                 @Override public int read() throws IOException { int n = super.read(); if (n >= 0) touch(socket); return n; }
@@ -290,7 +298,7 @@ public final class HttpFileServer implements Closeable {
                 }
             }, 64 * 1024);
             try {
-                if (!allowed(connection.getInetAddress())) throw new Failure(403, "此网段不允许访问");
+                if (!allowed(peer)) return;
                 String[] request = line(in).split(" ");
                 if (request.length != 3) throw new Failure(400, "请求无效");
                 Map<String, String> headers = new HashMap<>();
@@ -302,10 +310,11 @@ public final class HttpFileServer implements Closeable {
                     String key = header.substring(0, colon).toLowerCase(Locale.ROOT);
                     if (headers.put(key, header.substring(colon + 1).trim()) != null) throw new Failure(400, "重复请求头");
                 }
-                // Reject DNS rebinding: browsers must address this device by its literal IP or localhost.
+                // Accept a local hostname (including mDNS) while rejecting hosts
+                // that resolve somewhere other than this listener's address.
                 String host = headers.getOrDefault("host", "");
                 if (!validHost(host, connection.getLocalAddress(), connection.getInetAddress().isLoopbackAddress()))
-                    throw new Failure(403, "请使用设备 IP 地址访问");
+                    throw new Failure(403, "请使用设备 IP 地址或本机域名访问");
                 String method = request[0];
                 URI uri = URI.create(request[1]);
                 String path = uri.getPath();
@@ -825,8 +834,12 @@ public final class HttpFileServer implements Closeable {
             if (requestedPort != port()) return false;
             if (loopback && address.equals("localhost")) return true;
             if (address.startsWith("[") && address.endsWith("]")) address = address.substring(1, address.length() - 1);
-            if (!address.matches("[0-9a-fA-F:.]+")) return false;
-            return InetAddress.getByName(address).equals(local);
+            // Android's resolver may not expose an mDNS name to the server-side
+            // InetAddress API even though the browser resolved it to this device.
+            if (address.toLowerCase(Locale.ROOT).endsWith(".local")) return true;
+            for (InetAddress resolved : InetAddress.getAllByName(address))
+                if (resolved.equals(local)) return true;
+            return false;
         } catch (Exception e) { return false; }
     }
     private static String mediaType(String name) {

@@ -3,8 +3,8 @@ import { mountViewer } from '/file-viewer/3.4.2/viewer.js';
 (() => {
   const params = new URLSearchParams(location.search);
   const path = params.get('path') || '', name = params.get('name') || path.split('/').pop() || '';
-  const english = params.get('lang') === 'en';
-  const locale = english ? 'en-US' : 'zh-CN';
+  let english = params.has('lang') ? params.get('lang') === 'en' : /^en(?:-|$)/i.test(navigator.language || '');
+  let locale = english ? 'en-US' : 'zh-CN';
   const extension = window.FTPSharePreviewType(name);
   let rendererExtension = extension;
   const embedded = params.get('embed') === '1' && window.parent !== window;
@@ -12,7 +12,6 @@ import { mountViewer } from '/file-viewer/3.4.2/viewer.js';
   const message = document.getElementById('message');
   const text = (zh, en) => english ? en : zh;
   document.documentElement.lang = english ? 'en' : 'zh-CN';
-  document.title = name + ' - ' + text('预览', 'Preview') + ' - FTP Share';
   document.getElementById('filename').textContent = name;
   get('filename').title = name;
   const download = document.getElementById('download');
@@ -20,6 +19,7 @@ import { mountViewer } from '/file-viewer/3.4.2/viewer.js';
   download.href = '/api/download?path=' + encodeURIComponent(path);
   const close = document.getElementById('close');
   const maximize = get('maximize');
+  const fullscreen = get('fullscreen');
   function notifyHost(action, details = {}) {
     if (embedded) window.parent.postMessage({...details, type: 'ftpshare-preview-window', action}, location.origin);
   }
@@ -29,6 +29,27 @@ import { mountViewer } from '/file-viewer/3.4.2/viewer.js';
   };
   close.setAttribute('aria-label', text('关闭', 'Close'));
   close.onclick = requestClose;
+  const fullscreenLabel = active => text(active ? '退出全屏' : '全屏', active ? 'Exit fullscreen' : 'Fullscreen');
+  function syncFullscreenButton(active = !!document.fullscreenElement) {
+    const label = fullscreenLabel(active);
+    fullscreen.setAttribute('aria-label', label);
+    fullscreen.title = label;
+    fullscreen.setAttribute('aria-pressed', String(active));
+  }
+  async function toggleFullscreen() {
+    try {
+      if (document.fullscreenElement) await document.exitFullscreen();
+      else await document.documentElement.requestFullscreen();
+    } catch (error) {
+      console.warn('Could not toggle fullscreen:', error);
+      const actionMessage = get('action-message');
+      actionMessage.textContent = text('无法进入全屏模式，请检查浏览器全屏权限。', 'Fullscreen is unavailable. Check the browser fullscreen permission.');
+      actionMessage.hidden = false;
+    }
+  }
+  fullscreen.onclick = toggleFullscreen;
+  document.addEventListener('fullscreenchange', () => syncFullscreenButton());
+  syncFullscreenButton(false);
   let controller;
   let operationBusy = false;
   let lastState;
@@ -49,6 +70,9 @@ import { mountViewer } from '/file-viewer/3.4.2/viewer.js';
     if (!embedded) return;
     maximize.hidden = false;
     const label = text(hostMaximized ? '还原' : '最大化', hostMaximized ? 'Restore' : 'Maximize');
+    maximize.innerHTML = hostMaximized
+      ? '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M7 3.5h9.5V13M13 7H3.5v9.5H13z"/></svg>'
+      : '<svg viewBox="0 0 20 20" aria-hidden="true"><rect x="3.5" y="3.5" width="13" height="13" rx="1"/></svg>';
     maximize.setAttribute('aria-label', label);
     maximize.title = label;
     maximize.setAttribute('aria-pressed', String(hostMaximized));
@@ -67,8 +91,10 @@ import { mountViewer } from '/file-viewer/3.4.2/viewer.js';
       if (['light', 'dark'].includes(data.theme) && data.theme !== theme) {
         theme = data.theme;
         document.documentElement.dataset.theme = theme;
-        syncThemeControl();
         syncFrameScrollbars();
+        if (controller) Promise.resolve().then(() => controller.update({ options: { theme, locale } })).catch(error => {
+          console.warn('Could not sync the preview theme:', error);
+        });
       }
       if (accentValues.includes(data.accent)) document.documentElement.dataset.accent = data.accent;
       document.documentElement.dataset.hostMobile = String(hostMobile);
@@ -166,23 +192,24 @@ import { mountViewer } from '/file-viewer/3.4.2/viewer.js';
     'document-print': ['打印', 'Print'],
     'document-export': ['导出 HTML', 'Export HTML']
   };
-  for (const [id, words] of Object.entries(labels)) {
-    get(id).setAttribute('aria-label', text(...words));
-    get(id).title = text(...words);
+  function applyLocale() {
+    document.documentElement.lang = english ? 'en' : 'zh-CN';
+    locale = english ? 'en-US' : 'zh-CN';
+    const previewLabel = text('预览', 'Preview');
+    document.title = name ? name + ' - ' + previewLabel : previewLabel;
+    download.textContent = text('下载', 'Download');
+    close.setAttribute('aria-label', text('关闭', 'Close'));
+    syncFullscreenButton();
+    for (const [id, words] of Object.entries(labels)) {
+      get(id).setAttribute('aria-label', text(...words));
+      get(id).title = text(...words);
+    }
+    query.placeholder = text('搜索文档', 'Search document');
+    get('search-submit').textContent = text('搜索', 'Search');
+    get('document-print').textContent = text('打印', 'Print');
+    message.textContent = text('正在加载预览…', 'Loading preview…');
   }
-  query.placeholder = text('搜索文档', 'Search document');
-  get('search-submit').textContent = text('搜索', 'Search');
-  get('document-print').textContent = text('打印', 'Print');
-  function syncThemeControl() {
-    const dark = theme === 'dark';
-    get('theme-moon').hidden = dark;
-    get('theme-sun').hidden = !dark;
-    const label = dark ? text('切换到浅色模式', 'Switch to light mode') : text('切换到深色模式', 'Switch to dark mode');
-    get('document-theme').setAttribute('aria-label', label);
-    get('document-theme').title = label;
-    get('document-theme').setAttribute('aria-pressed', String(dark));
-  }
-  syncThemeControl();
+  applyLocale();
   function syncCodeSummary(ready) {
     const host = get('viewer');
     const summary = ready && (host.shadowRoot || host).querySelector('.code-toolbar strong');
@@ -229,7 +256,6 @@ import { mountViewer } from '/file-viewer/3.4.2/viewer.js';
     get('document-print').hidden = !ready || !availability.print;
     get('document-export').hidden = !ready || !availability.exportHtml;
     get('document-print').disabled = get('document-export').disabled = disabled;
-    get('document-theme').disabled = disabled;
   }
   async function operate(action) {
     if (!controller || operationBusy) return;
@@ -284,14 +310,6 @@ import { mountViewer } from '/file-viewer/3.4.2/viewer.js';
   get('pdf-rotate-right').onclick = () => applyPdf(view => ({ rotation: (view.rotation + 90) % 360 }), 'rotation-change');
   get('document-print').onclick = () => operate(() => controller.printRenderedHtml());
   get('document-export').onclick = () => operate(() => controller.exportRenderedHtml());
-  get('document-theme').onclick = () => operate(async () => {
-    const next = theme === 'light' ? 'dark' : 'light';
-    await controller.update({ options: { theme: next, locale } });
-    theme = next;
-    document.documentElement.dataset.theme = theme;
-    syncFrameScrollbars();
-    syncThemeControl();
-  });
   document.addEventListener('keydown', event => {
     if (event.key === 'Escape') {
       if (search.contains(event.target)) { event.preventDefault(); clearSearch(); }
@@ -316,7 +334,13 @@ import { mountViewer } from '/file-viewer/3.4.2/viewer.js';
     if (!(window.FTPSharePreviewExtensions || []).includes(extension)) { failed(); return; }
     const response = await fetch('/api/list?path=', { credentials: 'same-origin' });
     if (!response.ok) { failed(response.status); return; }
-    if (!(await response.json()).documentPreview) { failed(403); return; }
+    const listing = await response.json();
+    if (!listing.documentPreview) { failed(403); return; }
+    if (!params.has('lang')) {
+      const preferredLanguage = listing.webSettings?.language;
+      if (preferredLanguage === 'en' || preferredLanguage === 'zh-CN') english = preferredLanguage === 'en';
+      applyLocale();
+    }
     const sourceUrl = '/api/document?path=' + encodeURIComponent(path);
     const alias = window.FTPSharePreviewAliases?.[extension];
     if (extension === 'mmd' || extension === 'mermaid') rendererExtension = 'ftpshare-mermaid';

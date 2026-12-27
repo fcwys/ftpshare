@@ -5,6 +5,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.net.ConnectivityManager;
+import android.net.LinkProperties;
 import android.net.Network;
 import android.net.NetworkCapabilities;
 import android.net.NetworkRequest;
@@ -21,6 +22,7 @@ public final class NetworkStatusMonitor {
     private static final Handler handler = new Handler(Looper.getMainLooper());
     private static final CopyOnWriteArraySet<NetworkStatusCallback> callbacks = new CopyOnWriteArraySet<>();
     private static final Map<Network, EnumSet<NetworkType>> networks = new HashMap<>();
+    private static final Map<Network, String> networkInterfaces = new HashMap<>();
     private static boolean initialized;
 
     public static synchronized void init(@NonNull Context context) {
@@ -38,10 +40,18 @@ public final class NetworkStatusMonitor {
                         handler.post(() -> updateNetwork(network, types));
                     }
                     @Override public void onLost(Network network) {
-                        handler.post(() -> updateNetwork(network, null));
+                        handler.post(() -> {
+                            notifyInterfaceLost(networkInterfaces.remove(network));
+                            updateNetwork(network, null);
+                        });
                     }
-                    @Override public void onLinkPropertiesChanged(Network network, android.net.LinkProperties props) {
-                        handler.post(NetworkStatusMonitor::notifyRefreshed);
+                    @Override public void onLinkPropertiesChanged(Network network, LinkProperties props) {
+                        String name = props.getInterfaceName();
+                        handler.post(() -> {
+                            String previous = networkInterfaces.put(network, name);
+                            if (previous != null && !previous.equals(name)) notifyInterfaceLost(previous);
+                            notifyRefreshed();
+                        });
                     }
                 });
         // Android does not expose an ordinary-app callback for tethering on all supported versions.
@@ -75,6 +85,10 @@ public final class NetworkStatusMonitor {
     private static void notifyRefreshed() {
         for (NetworkStatusCallback callback : callbacks) callback.onNetworkStatusRefreshed();
     }
+
+    private static void notifyInterfaceLost(String name) {
+        if (name != null) for (NetworkStatusCallback callback : callbacks) callback.onNetworkInterfaceLost(name);
+    }
     private static void notifyConnection(boolean connected, NetworkType type) {
         for (NetworkStatusCallback callback : callbacks) {
             if (connected) callback.onNetworkConnected(type); else callback.onNetworkDisconnected(type);
@@ -84,6 +98,7 @@ public final class NetworkStatusMonitor {
     public static void removeNetworkStatusCallback(@NonNull NetworkStatusCallback callback) { callbacks.remove(callback); }
     public enum NetworkType { WIFI, AP, ETHERNET, CELLULAR }
     public interface NetworkStatusCallback {
+        default void onNetworkInterfaceLost(String name) { }
         void onNetworkStatusRefreshed();
         void onNetworkConnected(NetworkType networkType);
         void onNetworkDisconnected(NetworkType networkType);

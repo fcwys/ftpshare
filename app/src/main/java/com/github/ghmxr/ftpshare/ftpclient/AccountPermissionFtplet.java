@@ -33,7 +33,6 @@ public final class AccountPermissionFtplet extends DefaultFtplet {
         if (networks.isEmpty()) return FtpletResult.DEFAULT;
         InetSocketAddress remote = session.getClientAddress();
         if (remote != null && allowed(remote.getAddress())) return FtpletResult.DEFAULT;
-        session.write(new DefaultFtpReply(421, "Network not allowed."));
         return FtpletResult.DISCONNECT;
     }
 
