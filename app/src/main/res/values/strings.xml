@@ -245,7 +245,9 @@
     <string name="item_http_wakelock_att">HTTP服务运行期间保持CPU唤醒，可能会增大耗电量</string>
     <string name="http_service_enable">启用HTTP服务</string>
     <string name="http_service_starting">HTTP服务正在启动…</string>
+    <string name="http_service_stopping">HTTP服务正在关闭…</string>
     <string name="http_service_running">HTTP服务已启动</string>
+    <string name="http_service_running_head">HTTP服务运行于%1$s</string>
     <string name="http_service_stopped">HTTP服务未启动</string>
     <string name="http_port">端口号</string>
     <string name="http_allowed_networks">允许的网段</string>

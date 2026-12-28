@@ -240,7 +240,9 @@
     <string name="item_http_wakelock_att">Keep the CPU awake while the HTTP service is running; may increase battery use</string>
     <string name="http_service_enable">Enable HTTP service</string>
     <string name="http_service_starting">HTTP service is starting…</string>
+    <string name="http_service_stopping">HTTP service is stopping…</string>
     <string name="http_service_running">HTTP service is running</string>
+    <string name="http_service_running_head">HTTP service is running at %1$s</string>
     <string name="http_service_stopped">HTTP service is stopped</string>
     <string name="http_port">Port</string>
     <string name="http_allowed_networks">Allowed networks</string>

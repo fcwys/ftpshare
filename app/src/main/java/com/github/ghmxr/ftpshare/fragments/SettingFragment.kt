@@ -67,12 +67,13 @@ class SettingFragment : androidx.fragment.app.Fragment() {
             dialog.show()
         }
         refreshSettingValues()
+        refreshMdnsSettings(snapCheckbox = true)
     }
 
     override fun onResume() {
         super.onResume()
         refreshBatteryIgnoreStatus()
-        refreshMdnsSettings()
+        refreshMdnsSettings(snapCheckbox = true)
     }
 
     override fun onDestroyView() {
@@ -80,11 +81,14 @@ class SettingFragment : androidx.fragment.app.Fragment() {
         super.onDestroyView()
     }
 
-    private fun refreshMdnsSettings() {
+    private fun refreshMdnsSettings(snapCheckbox: Boolean = false) {
         val content = view ?: return
         val mdns = MdnsPublisher.get(requireContext())
         val enabled = mdns.enabled()
-        content.findViewById<CheckBox>(R.id.setting_mdns_checkbox).isChecked = enabled
+        content.findViewById<CheckBox>(R.id.setting_mdns_checkbox).apply {
+            isChecked = enabled
+            if (snapCheckbox) jumpDrawablesToCurrentState()
+        }
         content.findViewById<View>(R.id.setting_mdns_host).visibility = if (enabled) View.VISIBLE else View.GONE
         content.findViewById<TextView>(R.id.setting_mdns_host_value).text = mdns.configuredHost()
         content.findViewById<TextView>(R.id.setting_mdns_status).text = if (enabled) {

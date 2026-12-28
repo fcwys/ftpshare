@@ -84,14 +84,33 @@ public final class HttpService extends Service implements com.github.ghmxr.ftpsh
         if (running) autoStopHandler.post(autoStopCheck);
         refreshDisconnectView();
     }
-    @Override public void onNetworkStatusRefreshed() { }
-    @Override public void onNetworkConnected(com.github.ghmxr.ftpshare.utils.NetworkStatusMonitor.NetworkType type) { }
+    @Override public void onNetworkStatusRefreshed() { refreshRunningNotification(); }
+    @Override public void onNetworkConnected(com.github.ghmxr.ftpshare.utils.NetworkStatusMonitor.NetworkType type) { refreshRunningNotification(); }
     @Override public void onNetworkDisconnected(com.github.ghmxr.ftpshare.utils.NetworkStatusMonitor.NetworkType type) {
         int mode = new HttpSettings(this).prefs.getInt("auto_stop", -1);
         if (!ignoreAutoStop && running && ((mode == 0 && type == com.github.ghmxr.ftpshare.utils.NetworkStatusMonitor.NetworkType.WIFI)
                 || (mode == 1 && type == com.github.ghmxr.ftpshare.utils.NetworkStatusMonitor.NetworkType.AP))) stopSelf();
     }
     private volatile HttpFileServer server;
+    public static String getDisplayAddress(Context context) {
+        HttpSettings settings = new HttpSettings(context);
+        ArrayList<String> ips = NetworkEnvironmentUtil.getLocalIpv4Addresses();
+        return ips.isEmpty() ? context.getString(R.string.http_port_status, settings.port())
+                : settings.scheme() + "://" + ips.get(0) + ":" + settings.port();
+    }
+    private void refreshRunningNotification() {
+        if (!running || destroyed) return;
+        String address = getDisplayAddress(this);
+        Intent open = new Intent(this, MainActivity.class).putExtra(MainActivity.STATE_CURRENT_TAB, 3);
+        PendingIntent content = PendingIntent.getActivity(this, 30, open, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        Intent stopIntent = new Intent(this, HttpService.class).setAction("stop");
+        PendingIntent stop = PendingIntent.getService(this, 31, stopIntent, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        ((NotificationManager) getSystemService(NOTIFICATION_SERVICE)).notify(30,
+                new NotificationCompat.Builder(this, NotificationAccess.httpServiceChannel(this))
+                        .setSmallIcon(R.drawable.ic_server).setContentTitle(getString(R.string.http_notification_title)).setContentText(address)
+                        .setShowWhen(false).setContentIntent(content).setOngoing(true).setOnlyAlertOnce(true)
+                        .addAction(R.drawable.ic_stop, getString(R.string.word_stop), stop).build());
+    }
     // Null for plain HTTP or imported certificates, whose addresses are unchanged.
     private volatile List<String> tlsHosts;
 
@@ -167,8 +186,6 @@ public final class HttpService extends Service implements com.github.ghmxr.ftpsh
                     }
                     android.util.Log.i("HttpService", "Listener ready, port=" + opened.port() + ", elapsed=" + (SystemClock.elapsedRealtime() - begin) + " ms");
                     phase = "publish service";
-                    java.util.ArrayList<String> ips = NetworkEnvironmentUtil.getLocalIpv4Addresses();
-                    String readyAddress = ips.isEmpty() ? getString(R.string.http_port_status, port) : scheme + "://" + ips.get(0) + ":" + port;
                     final HttpFileServer ready = opened;
                     autoStopHandler.post(() -> {
                         if (destroyed) {
@@ -181,11 +198,7 @@ public final class HttpService extends Service implements com.github.ghmxr.ftpsh
                         mdns.setListening(this, true, keys == null ? null : names -> updateTlsHosts(ready, keys, names));
                         synchronized (startLock) { if (startingServer == ready) startingServer = null; }
                         applyWakeLock(); applyAutoStop();
-                        ((NotificationManager)getSystemService(NOTIFICATION_SERVICE)).notify(30,
-                                new NotificationCompat.Builder(this, NotificationAccess.httpServiceChannel(this))
-                                        .setSmallIcon(R.drawable.ic_server).setContentTitle(getString(R.string.http_service_running)).setContentText(readyAddress)
-                                        .setShowWhen(false)
-                                        .setContentIntent(content).setOngoing(true).setOnlyAlertOnce(true).addAction(R.drawable.ic_stop,getString(R.string.word_stop),stop).build());
+                        refreshRunningNotification();
                         if (Build.VERSION.SDK_INT >= 24) HttpTileService.refresh(this);
                     });
                 } catch (Exception e) {

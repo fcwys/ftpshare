@@ -126,7 +126,7 @@ public class MainFragment extends Fragment implements View.OnClickListener, FtpS
         view.findViewById(R.id.login_connect_num_area).setOnClickListener(this);
         view.findViewById(R.id.ftp_allowed_networks_area).setOnClickListener(this);
         view.findViewById(R.id.anonymous_connect_num_area).setOnClickListener(this);
-        //refreshContents();
+        refreshContents();
     }
 
     @Override
@@ -428,12 +428,15 @@ public class MainFragment extends Fragment implements View.OnClickListener, FtpS
         if (getContext() == null || getActivity() == null || getView() == null) return;
         //switchCompat.post(() -> switchCompat.setChecked(FtpService.isFTPServiceRunning()));
         switchCompat.setChecked(FtpService.isFTPServiceRunning());
+        switchCompat.jumpDrawablesToCurrentState();
         tv_main.setText(FtpService.getFTPStatusDescription(getActivity()));
         tv_port.setText(String.valueOf(settings.getInt(Constants.PreferenceConsts.PORT_NUMBER, Constants.PreferenceConsts.PORT_NUMBER_DEFAULT)));
         tv_charset.setText(CommonUtils.getDisplayCharsetValue(getActivity()));
         cb_wakelock.setChecked(settings.getBoolean(Constants.PreferenceConsts.WAKE_LOCK, Constants.PreferenceConsts.WAKE_LOCK_DEFAULT));
+        cb_wakelock.jumpDrawablesToCurrentState();
         cb_show_hidden_files.setChecked(settings.getBoolean(Constants.PreferenceConsts.SHOW_HIDDEN_FILES,
                 Constants.PreferenceConsts.SHOW_HIDDEN_FILES_DEFAULT));
+        cb_show_hidden_files.jumpDrawablesToCurrentState();
         int serviceVisibility = FtpService.isFTPServiceRunning() ? View.VISIBLE : View.GONE;
         viewGroup_addresses.setVisibility(serviceVisibility);
         viewGroup_clients.setVisibility(serviceVisibility);

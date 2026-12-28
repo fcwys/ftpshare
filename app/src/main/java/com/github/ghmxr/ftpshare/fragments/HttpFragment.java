@@ -23,6 +23,8 @@ public final class HttpFragment extends Fragment {
     private TextView accountSummary;
     private TextView status;
     private SwitchCompat toggle;
+    private boolean serviceTransitionPending;
+    private boolean serviceTransitionTarget;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Runnable refresh = new Runnable() {
         @Override public void run() { if (isAdded() && status != null) { refreshStatus(); handler.postDelayed(this, 1000); } }
@@ -86,12 +88,24 @@ public final class HttpFragment extends Fragment {
         return scroll;
     }
     private void toggleService() {
-        if (HttpService.running || HttpService.starting) requireContext().stopService(new Intent(requireContext(), HttpService.class));
-        else if (StorageAccess.ensure(requireActivity())) {
+        if (serviceTransitionPending) return;
+        if (HttpService.running || HttpService.starting) {
+            serviceTransitionPending = true;
+            serviceTransitionTarget = false;
+            refreshStatus();
+            requireContext().stopService(new Intent(requireContext(), HttpService.class));
+        } else if (StorageAccess.ensure(requireActivity())) {
+            serviceTransitionPending = true;
+            serviceTransitionTarget = true;
+            refreshStatus();
             NotificationAccess.requestIfNeeded(requireActivity());
             Intent intent = new Intent(requireContext(), HttpService.class);
             try { if (Build.VERSION.SDK_INT >= 26) requireContext().startForegroundService(intent); else requireContext().startService(intent); }
-            catch (RuntimeException e) { toast(getString(R.string.http_service_start_error, e.getMessage())); }
+            catch (RuntimeException e) {
+                serviceTransitionPending = false;
+                toast(getString(R.string.http_service_start_error, e.getMessage()));
+                refreshStatus();
+            }
         }
     }
     private void rebuild() {
@@ -201,8 +215,17 @@ public final class HttpFragment extends Fragment {
     }
     private void refreshStatus() {
         boolean running = HttpService.running;
-        status.setText(HttpService.starting ? getString(R.string.http_service_starting) : running ? getString(R.string.http_service_running) : HttpService.error == null ? getString(R.string.http_service_stopped) : HttpService.error);
-        toggle.setChecked(running || HttpService.starting);
+        boolean starting = HttpService.starting;
+        if (serviceTransitionPending && (serviceTransitionTarget && running
+                || serviceTransitionTarget && !starting && HttpService.error != null
+                || !serviceTransitionTarget && !running && !starting)) serviceTransitionPending = false;
+        status.setText(serviceTransitionPending
+                ? getString(serviceTransitionTarget ? R.string.http_service_starting : R.string.http_service_stopping)
+                : starting ? getString(R.string.http_service_starting)
+                : running ? getString(R.string.http_service_running_head, HttpService.getDisplayAddress(requireContext()))
+                : HttpService.error == null ? getString(R.string.http_service_stopped) : HttpService.error);
+        toggle.setChecked(serviceTransitionPending ? serviceTransitionTarget : running || starting);
+        toggle.setEnabled(!serviceTransitionPending);
         errorRow.setVisibility(HttpService.errorDetails == null ? View.GONE : View.VISIBLE);
         if (com.github.ghmxr.ftpshare.activities.MainActivity.mainActivity != null) com.github.ghmxr.ftpshare.activities.MainActivity.mainActivity.refreshDisconnectView();
         addressRow.setVisibility(running ? View.VISIBLE : View.GONE);

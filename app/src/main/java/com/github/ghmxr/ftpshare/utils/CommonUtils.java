@@ -104,10 +104,6 @@ public class CommonUtils {
     }
 
     private static String getIPAddressForFTPService(Context context) {
-        if (NetworkEnvironmentUtil.isWifiConnected(context)) {
-            final String wifiIp = NetworkEnvironmentUtil.getWifiIp(context);
-            if (!TextUtils.isEmpty(wifiIp)) return wifiIp;
-        }
         ArrayList<String> ips = NetworkEnvironmentUtil.getLocalIpv4Addresses();
         if (ips.size() > 0) return ips.get(0);
         return "127.0.0.1";
