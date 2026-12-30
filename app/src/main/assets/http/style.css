@@ -116,7 +116,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","SF Pro Display"
 :root[data-theme=dark][data-accent=orange]{--blue:#f78219}
 :root[data-theme=dark][data-accent=yellow]{--blue:#ffc606}
 :root[data-theme=dark][data-accent=green]{--blue:#62ba47}
-button{font-family:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
+button{font-family:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer;user-select:none}
 button:disabled{cursor:default}
 @media (hover:hover) and (pointer:fine){button:disabled:hover{filter:none}}
 button:focus-visible,input:focus-visible,select:focus-visible,[tabindex]:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
@@ -286,6 +286,7 @@ dialog[open]{animation:dialog-in .2s ease}
 dialog::backdrop{background:#0003}
 dialog h2{font-size:14px;font-weight:800;line-height:18px;margin:0;color:var(--glyph);text-align:left;word-break:break-all}
 #login-dialog h2{font-size:18px;line-height:24px;text-align:center;margin:0 0 22px}
+#rename-dialog h2{margin-bottom:8px}
 .dialog-note{font-size:13px;line-height:18px;color:var(--glyph);margin:0;padding:12px 0;word-break:break-all}
 .dialog-warning{font-size:13px;color:var(--warning);margin:0 0 10px}
 .form-error{min-height:18px;font-size:13px;color:var(--warning);margin:8px 0 0}
