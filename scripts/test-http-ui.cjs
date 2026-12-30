@@ -39,6 +39,50 @@ test('media viewer queues image and video thumbnails when list thumbnails are di
   }
 });
 
+test('file type icons embed SVG with local definitions for each copy', () => {
+  function createSvg(namespace, tag) {
+    assert.equal(namespace, 'http://www.w3.org/2000/svg');
+    assert.equal(tag, 'svg');
+    return {
+      dataset: {}, attributes: {}, innerHTML: '',
+      setAttribute(name, value) { this.attributes[name] = value; },
+      cloneNode(deep) { return { ...this, innerHTML: deep ? this.innerHTML : '' }; }
+    };
+  }
+  const context = vm.createContext({
+    NS: 'http://www.w3.org/2000/svg',
+    document: { createElementNS: createSvg }
+  });
+  vm.runInContext(source.slice(source.indexOf('const filePage ='), source.indexOf('const referenceArtwork =')), context);
+  const render = vm.runInContext('extension => fileIcon(fileKind(extension))', context);
+  for (const [extension, kind] of [
+    ['7z', 'sevenZip'], ['apk', 'apk'], ['csv', 'csv'], ['docx', 'document'],
+    ['groovy', 'code'], ['jpg', 'image'], ['mp3', 'audio'], ['mp4', 'video'],
+    ['pdf', 'pdf'], ['pptx', 'presentation'], ['rar', 'rar'], ['txt', 'text'],
+    ['xlsx', 'spreadsheet'], ['zip', 'zip'], ['', 'file']
+  ]) {
+    const icon = render(extension);
+    assert.equal(icon.dataset.fileKind, kind);
+    assert.equal(icon.attributes.viewBox, '0 0 40 40');
+    assert.equal(icon.attributes['aria-hidden'], 'true');
+    assert.match(icon.innerHTML, /<path /);
+    assert.doesNotMatch(icon.innerHTML, /<image\b|\bhref=/);
+  }
+
+  for (const extension of ['apk', 'docx', 'pptx', 'rar', 'xlsx']) {
+    const first = render(extension);
+    const second = render(extension);
+    const ids = new Set([...first.innerHTML.matchAll(/\bid="([^"]+)"/g)].map(match => match[1]));
+    assert.ok(ids.size > 0);
+    for (const [, id] of second.innerHTML.matchAll(/\bid="([^"]+)"/g)) assert.equal(ids.has(id), false);
+    for (const icon of [first, second]) {
+      for (const [, id] of icon.innerHTML.matchAll(/url\(#([^)]*)\)/g)) {
+        assert.ok(icon.innerHTML.includes('id="' + id + '"'));
+      }
+    }
+  }
+});
+
 test('access errors use the selected language', () => {
   const context = vm.createContext({ language: 'zh-CN' });
   vm.runInContext(source.slice(source.indexOf('const ENGLISH ='), source.indexOf('function applyLanguage(')), context);
